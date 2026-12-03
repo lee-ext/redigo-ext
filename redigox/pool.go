@@ -21,6 +21,7 @@ import (
 	"crypto/sha1"
 	"errors"
 	"io"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -176,6 +177,60 @@ type Pool struct {
 	waitDuration time.Duration // total time waited for new connections.
 }
 
+// DialPool opens a pool and verifies that it can connect to the server.
+// The pool keeps up to two idle connections and expires them after one minute.
+func DialPool(network, address string, options ...DialOption) (*Pool, error) {
+	pool := newDialPool(network, address, options...)
+	conn, err := pool.GetContext(context.Background())
+	if err != nil {
+		_ = pool.Close()
+		return nil, err
+	}
+	if err := conn.Close(); err != nil {
+		_ = pool.Close()
+		return nil, err
+	}
+	return pool, nil
+}
+
+func newDialPool(network, address string, options ...DialOption) *Pool {
+	options = slices.Clone(options)
+	return &Pool{
+		MaxIdle:     2,
+		IdleTimeout: time.Minute,
+		DialContext: func(ctx context.Context) (Conn, error) {
+			return DialContext(ctx, network, address, options...)
+		},
+	}
+}
+
+// Do borrows a connection, executes one command, and returns the connection
+// to the pool. Use WithConn for operations that must share a connection.
+func (p *Pool) Do(command string, args ...any) (any, error) {
+	conn, err := p.getContext(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = conn.Close() }()
+	return conn.Do(command, args...)
+}
+
+// WithConn borrows a connection for fn and closes it when fn exits.
+// The callback must finish using the connection before it returns.
+// If fn succeeds, WithConn returns any error from closing the connection.
+func (p *Pool) WithConn(fn func(Conn) error) (err error) {
+	conn, err := p.getContext(context.Background())
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if closeErr := conn.Close(); err == nil {
+			err = closeErr
+		}
+	}()
+	return fn(conn)
+}
+
 // NewPool creates a new pool.
 //
 // Deprecated: Initialize the Pool directly as shown in the example.
@@ -183,18 +238,14 @@ func NewPool(newFn func() (Conn, error), maxIdle int) *Pool {
 	return &Pool{Dial: newFn, MaxIdle: maxIdle}
 }
 
-// Get gets a connection. The application must close the returned connection.
-// This method always returns a valid connection so that applications can defer
-// error handling to the first use of the connection. If there is an error
-// getting an underlying connection, then the connection Err, Do, Send, Flush
-// and Receive methods return that error.
-func (p *Pool) Get() Conn {
-	// GetContext returns errorConn in the first argument when an error occurs.
+// Get borrows a query connection. The application must close it after use.
+// If borrowing fails, queries and pipelines return the underlying error.
+func (p *Pool) Get() QueryConn {
 	c, _ := p.GetContext(context.Background())
 	return c
 }
 
-// GetContext gets a connection using the provided context.
+// GetContext borrows a query connection using the provided context.
 //
 // The provided Context must be non-nil. If the context expires before the
 // connection is complete, an error is returned. Any expiration on the context
@@ -202,11 +253,19 @@ func (p *Pool) Get() Conn {
 //
 // If the function completes without error, then the application must close the
 // returned connection.
-func (p *Pool) GetContext(ctx context.Context) (Conn, error) {
+func (p *Pool) GetContext(ctx context.Context) (QueryConn, error) {
+	conn, err := p.getContext(ctx)
+	if err != nil {
+		return WrapConn(errorConn{err}), err
+	}
+	return WrapConn(conn), nil
+}
+
+func (p *Pool) getContext(ctx context.Context) (Conn, error) {
 	// Wait until there is a vacant connection in the pool.
 	waited, err := p.waitVacantConn(ctx)
 	if err != nil {
-		return errorConn{err}, err
+		return nil, err
 	}
 
 	p.mu.Lock()
@@ -247,14 +306,13 @@ func (p *Pool) GetContext(ctx context.Context) (Conn, error) {
 	// Check for pool closed before dialing a new connection.
 	if p.closed {
 		p.mu.Unlock()
-		err := errors.New("redigox: get on closed pool")
-		return errorConn{err}, err
+		return nil, errors.New("redigox: get on closed pool")
 	}
 
 	// Handle limit for p.Wait == false.
 	if !p.Wait && p.MaxActive > 0 && p.active >= p.MaxActive {
 		p.mu.Unlock()
-		return errorConn{ErrPoolExhausted}, ErrPoolExhausted
+		return nil, ErrPoolExhausted
 	}
 
 	p.active++
@@ -267,7 +325,7 @@ func (p *Pool) GetContext(ctx context.Context) (Conn, error) {
 			p.ch <- struct{}{}
 		}
 		p.mu.Unlock()
-		return errorConn{err}, err
+		return nil, err
 	}
 	return &activeConn{p: p, pc: &poolConn{c: c, created: nowFunc()}}, nil
 }

@@ -180,11 +180,6 @@ func (c *ClusterConn) Do(cmd string, args ...any) (any, error) {
 	return c.DoWithTimeout(-1, cmd, args...)
 }
 
-// Cmd prepares a typed query on this connection's node.
-func (c *ClusterConn) Cmd(command string, args ...any) Command {
-	return newCommand(c, command, args)
-}
-
 // DoWithTimeout sends a command to the server and returns the received reply.
 // If the connection is not yet bound to a cluster node, it will be after this
 // call, based on the rules documented in the Conn type.

@@ -19,14 +19,17 @@ import (
 )
 
 func main() {
-	conn, err := redigox.DialQuery("tcp", "127.0.0.1:6379")
+	pool, err := redigox.DialPool("tcp", "127.0.0.1:6379")
 	if err != nil {
 		log.Print(err)
 		return
 	}
+	defer pool.Close()
+
+	conn := pool.Get()
 	defer conn.Close()
 
-	name, present, err := conn.Cmd("GET", "user:42:name").Query[string]()
+	name, present, err := conn.Cmd("GET", "user:42:name").Get[string]()
 	if err != nil {
 		log.Print(err)
 		return
@@ -37,7 +40,39 @@ func main() {
 }
 ```
 
-`Query[T]` returns a value and a presence flag. Use `QuerySlice[T]` for lists of values with per-item presence flags, `QueryMap[K, V]` for alternating key-value replies such as `HGETALL`, and the tuple methods for replies with fields of different types.
+Share the pool across goroutines and borrow a `QueryConn` with `pool.Get()` for each operation. Close the connection after use. `pool.Do` borrows and returns a connection for one raw command.
+
+`Get[T]` returns a value and a presence flag. Use `GetSlice[T]` for lists of values with per-item presence flags, `GetMap[K, V]` for alternating key-value replies such as `HGETALL`, and the tuple methods for replies with fields of different types.
+
+## Pipelines
+
+```go
+if err := conn.Pipe(func(p *redigox.Pipeline) error {
+	keys := []string{"user:42:name", "user:43:name"}
+	for _, key := range keys {
+		if err := p.Send("GET", key); err != nil {
+			return err
+		}
+	}
+	if err := p.Flush(); err != nil {
+		return err
+	}
+	for _, key := range keys {
+		name, present, err := p.Receive().Get[string]()
+		if err != nil {
+			return err
+		}
+		if present {
+			fmt.Println(key, name)
+		}
+	}
+	return nil
+}); err != nil {
+	log.Print(err)
+}
+```
+
+`Cmd` executes the command immediately, and `Receive` reads the next pipeline reply immediately. Both return a `Result` that can be decoded more than once. `pool.Get()` and `cluster.Get()` return a `QueryConn` with both `Cmd` and `Pipe`. Close it after use. Use `conn.Raw()` for APIs that require the underlying connection, such as Pub/Sub or explicit cluster binding.
 
 ## Cluster
 
@@ -49,7 +84,10 @@ if err != nil {
 }
 defer cluster.Close()
 
-value, present, err := cluster.Cmd("GET", "user:42:name").Query[string]()
+conn := cluster.Get()
+defer conn.Close()
+
+value, present, err := conn.Cmd("GET", "user:42:name").Get[string]()
 if err != nil {
 	log.Print(err)
 	return
@@ -59,7 +97,7 @@ if present {
 }
 ```
 
-`DialCluster` discovers hash slots and creates per-node pools on demand. `Cluster.Cmd` and `Cluster.Do` follow `MOVED` and `ASK` redirects and release their connection after each command. For pipelines, transactions, or Pub/Sub, use `cluster.Get()` and close that connection after the operation. Multi-key commands still require their keys to share a hash slot. Use a common hash tag such as `{user:42}`.
+`DialCluster` discovers hash slots and creates per-node pools on demand. A connection borrowed with `cluster.Get()` pins to one node. `cluster.Do` follows `MOVED` and `ASK` redirects for a single raw command and releases the connection when finished. Multi-key commands require their keys to share a hash slot. Use a common hash tag such as `{user:42}`.
 
 ## Integration tests
 

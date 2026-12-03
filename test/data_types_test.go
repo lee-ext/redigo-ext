@@ -3,6 +3,7 @@ package test
 import (
 	"crypto/rand"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -20,18 +21,36 @@ func TestDataTypes(t *testing.T) {
 	}
 	require.NotEmpty(t, username, "REDIGOX_TEST_USERNAME")
 	require.NotEmpty(t, password, "REDIGOX_TEST_PASSWORD")
-	dial := func() (redigox.QueryConn, error) {
-		return redigox.DialQuery("tcp", addr,
-			redigox.DialUsername(username),
-			redigox.DialPassword(password),
-			redigox.DialConnectTimeout(3*time.Second),
-			redigox.DialReadTimeout(3*time.Second),
-			redigox.DialWriteTimeout(3*time.Second),
-		)
-	}
-	conn, err := dial()
+	pool, err := redigox.DialPool("tcp", addr,
+		redigox.DialUsername(username),
+		redigox.DialPassword(password),
+		redigox.DialConnectTimeout(3*time.Second),
+		redigox.DialReadTimeout(3*time.Second),
+		redigox.DialWriteTimeout(3*time.Second),
+	)
 	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, pool.Close()) })
+
+	t.Run("concurrent queries", func(t *testing.T) {
+		for i := range 8 {
+			t.Run(strconv.Itoa(i), func(t *testing.T) {
+				t.Parallel()
+				conn := pool.Get()
+				t.Cleanup(func() { require.NoError(t, conn.Close()) })
+				value, present, err := conn.Cmd("ECHO", i).Get[int64]()
+				require.NoError(t, err)
+				require.True(t, present)
+				require.Equal(t, int64(i), value)
+			})
+		}
+	})
+	stats := pool.Stats()
+	require.Positive(t, stats.IdleCount)
+	require.Equal(t, stats.IdleCount, stats.ActiveCount)
+
+	conn := pool.Get()
 	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	raw := conn.Raw()
 
 	prefix := "redigo:test:" + rand.Text() + ":"
 	keys := make([]any, 0, 7)
@@ -39,13 +58,9 @@ func TestDataTypes(t *testing.T) {
 		if len(keys) == 0 {
 			return
 		}
-		cleanup, err := dial()
+		_, err := raw.Do("DEL", keys...)
 		require.NoError(t, err)
-		defer func() { require.NoError(t, cleanup.Close()) }()
-
-		_, err = cleanup.Do("DEL", keys...)
-		require.NoError(t, err)
-		remaining, present, err := cleanup.Cmd("EXISTS", keys...).Query[int64]()
+		remaining, present, err := conn.Cmd("EXISTS", keys...).Get[int64]()
 		require.NoError(t, err)
 		require.True(t, present)
 		require.Zero(t, remaining)
@@ -58,21 +73,21 @@ func TestDataTypes(t *testing.T) {
 
 	t.Run("string", func(t *testing.T) {
 		key := keyFor("string")
-		status, present, err := conn.Cmd("SET", key, "hello").Query[string]()
+		status, present, err := conn.Cmd("SET", key, "hello").Get[string]()
 		require.NoError(t, err)
 		require.True(t, present)
 		require.Equal(t, "OK", status)
 
-		value, present, err := conn.Cmd("GET", key).Query[string]()
+		value, present, err := conn.Cmd("GET", key).Get[string]()
 		require.NoError(t, err)
 		require.True(t, present)
 		require.Equal(t, "hello", value)
 
 		const want int64 = 1 << 62
-		_, err = conn.Do("SET", key, want)
+		_, err = raw.Do("SET", key, want)
 		require.NoError(t, err)
 
-		number, present, err := conn.Cmd("GET", key).Query[int64]()
+		number, present, err := conn.Cmd("GET", key).Get[int64]()
 		require.NoError(t, err)
 		require.True(t, present)
 		require.Equal(t, want, number)
@@ -80,33 +95,33 @@ func TestDataTypes(t *testing.T) {
 
 	t.Run("hash", func(t *testing.T) {
 		key := keyFor("hash")
-		_, err := conn.Do("HSET", key, "name", "Ada", "role", "admin")
+		_, err := raw.Do("HSET", key, "name", "Ada", "role", "admin")
 		require.NoError(t, err)
 
-		fields, err := conn.Cmd("HGETALL", key).QueryMap[string, string]()
+		fields, err := conn.Cmd("HGETALL", key).GetMap[string, string]()
 		require.NoError(t, err)
 		require.Equal(t, map[string]string{"name": "Ada", "role": "admin"}, fields)
 
 		numericKey := keyFor("hash:int64")
-		_, err = conn.Do("HSET", numericKey, "balance", int64(-42), "visits", int64(0))
+		_, err = raw.Do("HSET", numericKey, "balance", int64(-42), "visits", int64(0))
 		require.NoError(t, err)
 
-		numbers, err := conn.Cmd("HGETALL", numericKey).QueryMap[string, int64]()
+		numbers, err := conn.Cmd("HGETALL", numericKey).GetMap[string, int64]()
 		require.NoError(t, err)
 		require.Equal(t, map[string]int64{"balance": -42, "visits": 0}, numbers)
 	})
 
 	t.Run("set", func(t *testing.T) {
 		key := keyFor("set")
-		_, err := conn.Do("SADD", key, "12", "-7", "12")
+		_, err := raw.Do("SADD", key, "12", "-7", "12")
 		require.NoError(t, err)
 
-		members, present, err := conn.Cmd("SMEMBERS", key).QuerySlice[string]()
+		members, present, err := conn.Cmd("SMEMBERS", key).GetSlice[string]()
 		require.NoError(t, err)
 		require.ElementsMatch(t, []string{"12", "-7"}, members)
 		require.Equal(t, []bool{true, true}, present)
 
-		numbers, present, err := conn.Cmd("SMEMBERS", key).QuerySlice[int64]()
+		numbers, present, err := conn.Cmd("SMEMBERS", key).GetSlice[int64]()
 		require.NoError(t, err)
 		require.ElementsMatch(t, []int64{12, -7}, numbers)
 		require.Equal(t, []bool{true, true}, present)
@@ -114,30 +129,30 @@ func TestDataTypes(t *testing.T) {
 
 	t.Run("zset", func(t *testing.T) {
 		key := keyFor("zset")
-		_, err := conn.Do("ZADD", key, 2.5, "10", 1.25, "20")
+		_, err := raw.Do("ZADD", key, 2.5, "10", 1.25, "20")
 		require.NoError(t, err)
 
-		members, present, err := conn.Cmd("ZRANGE", key, 0, -1).QuerySlice[string]()
+		members, present, err := conn.Cmd("ZRANGE", key, 0, -1).GetSlice[string]()
 		require.NoError(t, err)
 		require.Equal(t, []string{"20", "10"}, members)
 		require.Equal(t, []bool{true, true}, present)
 
-		scores, err := conn.Cmd("ZRANGE", key, 0, -1, "WITHSCORES").QueryMap[int64, float64]()
+		scores, err := conn.Cmd("ZRANGE", key, 0, -1, "WITHSCORES").GetMap[int64, float64]()
 		require.NoError(t, err)
 		require.Equal(t, map[int64]float64{20: 1.25, 10: 2.5}, scores)
 	})
 
 	t.Run("list", func(t *testing.T) {
 		key := keyFor("list")
-		_, err := conn.Do("RPUSH", key, "10", "0", "10")
+		_, err := raw.Do("RPUSH", key, "10", "0", "10")
 		require.NoError(t, err)
 
-		items, present, err := conn.Cmd("LRANGE", key, 0, -1).QuerySlice[string]()
+		items, present, err := conn.Cmd("LRANGE", key, 0, -1).GetSlice[string]()
 		require.NoError(t, err)
 		require.Equal(t, []string{"10", "0", "10"}, items)
 		require.Equal(t, []bool{true, true, true}, present)
 
-		numbers, present, err := conn.Cmd("LRANGE", key, 0, -1).QuerySlice[int64]()
+		numbers, present, err := conn.Cmd("LRANGE", key, 0, -1).GetSlice[int64]()
 		require.NoError(t, err)
 		require.Equal(t, []int64{10, 0, 10}, numbers)
 		require.Equal(t, []bool{true, true, true}, present)
@@ -147,13 +162,13 @@ func TestDataTypes(t *testing.T) {
 		key := keyFor("geo")
 		const palermoLng, palermoLat = 13.361389, 38.115556
 		const cataniaLng, cataniaLat = 15.087269, 37.502669
-		_, err := conn.Do("GEOADD", key,
+		_, err := raw.Do("GEOADD", key,
 			palermoLng, palermoLat, "Palermo",
 			cataniaLng, cataniaLat, "Catania",
 		)
 		require.NoError(t, err)
 
-		positions, present, err := conn.Cmd("GEOPOS", key, "Palermo", "missing").QuerySlice[redigox.GeoPos]()
+		positions, present, err := conn.Cmd("GEOPOS", key, "Palermo", "missing").GetSlice[redigox.GeoPos]()
 		require.NoError(t, err)
 		require.Len(t, positions, 2)
 		require.Equal(t, []bool{true, false}, present)
@@ -163,7 +178,7 @@ func TestDataTypes(t *testing.T) {
 
 		results, err := conn.Cmd("GEOSEARCH", key, "FROMMEMBER", "Palermo",
 			"BYRADIUS", 200, "km", "ASC", "WITHDIST", "WITHCOORD",
-		).QueryT3Slice[string, float64, redigox.GeoPos]()
+		).GetT3Slice[string, float64, redigox.GeoPos]()
 		require.NoError(t, err)
 		require.Len(t, results, 2)
 		want := []struct {

@@ -36,7 +36,7 @@ func zpop(c redigox.Conn, key string) (result string, err error) {
 			return "", err
 		}
 
-		members, _, err := redigox.WrapConn(c).Cmd("ZRANGE", key, 0, 0).QuerySlice[string]()
+		members, _, err := redigox.WrapConn(c).Cmd("ZRANGE", key, 0, 0).GetSlice[string]()
 		if err != nil {
 			return "", err
 		}

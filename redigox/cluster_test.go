@@ -2,6 +2,7 @@ package redigox
 
 import (
 	"context"
+	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -67,27 +68,51 @@ func testClusterQueries(t *testing.T, ports []string) {
 			require.NoError(t, err)
 		})
 	}
-	status, present, err := cluster.Cmd("SET", first, "hello").Query[string]()
+	_, err = cluster.Do("SET", first, "hello")
 	require.NoError(t, err)
-	require.True(t, present)
-	require.Equal(t, "OK", status)
 	_, err = cluster.Do("SET", second, 42)
 	require.NoError(t, err)
 
-	number, present, err := cluster.Cmd("GET", []byte(second)).Query[int64]()
-	require.NoError(t, err)
-	require.True(t, present)
-	require.Equal(t, int64(42), number)
-	values, hasValue, err := cluster.Cmd("MGET", first, "{typed-a}:missing").QuerySlice[string]()
-	require.NoError(t, err)
-	require.Equal(t, []string{"hello", ""}, values)
-	require.Equal(t, []bool{true, false}, hasValue)
+	t.Run("typed query", func(t *testing.T) {
+		conn := cluster.Get()
+		t.Cleanup(func() { require.NoError(t, conn.Close()) })
+		number, present, err := conn.Cmd("GET", []byte(second)).Get[int64]()
+		require.NoError(t, err)
+		require.True(t, present)
+		require.Equal(t, int64(42), number)
+	})
+
+	t.Run("pipeline", func(t *testing.T) {
+		conn := cluster.Get()
+		t.Cleanup(func() { require.NoError(t, conn.Close()) })
+		require.NoError(t, conn.Raw().(*ClusterConn).Bind(first))
+		value, present, err := conn.Cmd("GET", first).Get[string]()
+		require.NoError(t, err)
+		require.True(t, present)
+		require.Equal(t, "hello", value)
+		err = conn.Pipe(func(p *Pipeline) error {
+			require.NoError(t, p.Send("GET", first))
+			require.NoError(t, p.Send("MGET", first, "{typed-a}:missing"))
+			require.NoError(t, p.Flush())
+
+			value, present, err := p.Receive().Get[string]()
+			require.NoError(t, err)
+			require.True(t, present)
+			require.Equal(t, "hello", value)
+			values, presentItems, err := p.Receive().GetSlice[string]()
+			require.NoError(t, err)
+			require.Equal(t, []string{"hello", ""}, values)
+			require.Equal(t, []bool{true, false}, presentItems)
+			return nil
+		})
+		require.NoError(t, err)
+	})
 
 	for _, stats := range cluster.Stats() {
 		require.Equal(t, stats.ActiveCount, stats.IdleCount)
 	}
 
-	// Route the first command to a different node to exercise MOVED with Cmd.
+	// Route the first command to a different node to exercise MOVED with Do.
 	slot := Slot(first)
 	cluster.mu.Lock()
 	owner := cluster.mapping[slot][0]
@@ -99,9 +124,10 @@ func testClusterQueries(t *testing.T, ports []string) {
 	}
 	cluster.mu.Unlock()
 
-	value, present, err := cluster.Cmd("GET", first).Query[string]()
+	reply, err := cluster.Do("GET", first)
 	require.NoError(t, err)
-	require.True(t, present)
+	value, err := String(reply)
+	require.NoError(t, err)
 	require.Equal(t, "hello", value)
 	_, err = cluster.Do("MGET", first, second)
 	require.True(t, IsCrossSlot(err), "MGET across slots: %v", err)
@@ -323,7 +349,7 @@ func testEachNodeScanKeysWithReplica(t *testing.T, ports []string) {
 	defer func() { _ = c.Close() }()
 	require.NoError(t, c.Refresh())
 
-	conn := c.Get()
+	conn := c.Get().Raw()
 	conn, _ = RetryConn(conn, 3, 100*time.Millisecond)
 	defer func() { _ = conn.Close() }()
 
@@ -432,7 +458,7 @@ func testLayoutMovedWithReplica(t *testing.T, ports []string) {
 	}
 	defer func() { _ = c.Close() }()
 
-	conn := c.Get()
+	conn := c.Get().Raw()
 	defer func() { _ = conn.Close() }()
 
 	// to trigger this properly, first do EachNode (which only knows about the
@@ -509,7 +535,7 @@ func TestClusterNoNode(t *testing.T) {
 	c := &Cluster{}
 	defer func() { _ = c.Close() }()
 
-	conn := c.Get().(*ClusterConn)
+	conn := c.Get().Raw().(*ClusterConn)
 	_, err := conn.Do("A")
 	if assert.Error(t, err, "Do") {
 		assert.Contains(t, err.Error(), "failed to get a connection", "expected message")
@@ -528,7 +554,7 @@ func testClusterNeedsRefresh(t *testing.T, ports []string) {
 	}
 	defer func() { _ = c.Close() }()
 
-	conn := c.Get().(*ClusterConn)
+	conn := c.Get().Raw().(*ClusterConn)
 	defer func() { _ = conn.Close() }()
 
 	// at this point, no mapping is stored
@@ -564,14 +590,14 @@ func testClusterClose(t *testing.T, ports []string) {
 	require.NoError(t, c.Refresh())
 
 	// get some connections before closing
-	connUnbound := c.Get()
+	connUnbound := c.Get().Raw()
 	defer func() { _ = connUnbound.Close() }()
 
-	connBound := c.Get().(*ClusterConn)
+	connBound := c.Get().Raw().(*ClusterConn)
 	defer func() { _ = connBound.Close() }()
 	_ = connBound.Bind("b")
 
-	connRetry := c.Get()
+	connRetry := c.Get().Raw()
 	defer func() { _ = connRetry.Close() }()
 	connRetry, _ = RetryConn(connRetry, 3, time.Millisecond)
 
@@ -581,7 +607,7 @@ func testClusterClose(t *testing.T, ports []string) {
 	if err := c.Close(); assert.Error(t, err, "Close after Close") {
 		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
 	}
-	if conn := c.Get(); assert.Error(t, conn.Err(), "Get after Close") {
+	if conn := c.Get().Raw(); assert.Error(t, conn.Err(), "Get after Close") {
 		assert.Contains(t, conn.Err().Error(), "redigox: cluster closed", "expected message")
 	}
 	if _, err := c.Dial(); assert.Error(t, err, "Dial after Close") {
@@ -613,7 +639,7 @@ func testClusterClose(t *testing.T, ports []string) {
 
 func testClusterClosedRefresh(t *testing.T, ports []string) {
 	c := &Cluster{StartupNodes: ports}
-	conn := c.Get()
+	conn := c.Get().Raw()
 	defer func() { _ = conn.Close() }()
 
 	require.NoError(t, c.Close())
@@ -624,6 +650,25 @@ func testClusterClosedRefresh(t *testing.T, ports []string) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	require.False(t, c.refreshing)
+}
+
+func TestClusterPoolDiscardsBrokenConnection(t *testing.T) {
+	for _, wait := range []time.Duration{0, time.Second} {
+		t.Run(wait.String(), func(t *testing.T) {
+			client, peer := net.Pipe()
+			defer peer.Close()
+			broken := NewConn(client, 0, 0)
+			require.NoError(t, broken.Close())
+
+			pool := &Pool{MaxIdle: 1, Dial: func() (Conn, error) { return broken, nil }}
+			t.Cleanup(func() { require.NoError(t, pool.Close()) })
+			c := &Cluster{PoolWaitTime: wait}
+			conn, err := c.getFromPool(pool)
+			require.ErrorIs(t, err, broken.Err())
+			require.Nil(t, conn)
+			require.Zero(t, pool.ActiveCount())
+		})
+	}
 }
 
 func TestGetPoolTimedOut(t *testing.T) {
@@ -946,7 +991,7 @@ func TestCommands(t *testing.T) {
 func runTransactionsCommands(t *testing.T, c *Cluster, wg *sync.WaitGroup) {
 	defer wg.Done()
 
-	conn := c.Get().(*ClusterConn)
+	conn := c.Get().Raw().(*ClusterConn)
 	defer func() { _ = conn.Close() }()
 	require.NoError(t, conn.Bind("tr{a}1", "tr{a}2"), "Bind")
 
@@ -976,7 +1021,7 @@ func runTransactionsCommands(t *testing.T, c *Cluster, wg *sync.WaitGroup) {
 func runPubSubCommands(t *testing.T, c *Cluster, steps, stop chan int) {
 	conn, err := c.Dial()
 	require.NoError(t, err, "Dial for PubSub")
-	psc := PubSubConn{Conn: conn}
+	psc := PubSubConn{Conn: conn.Raw()}
 	assert.NoError(t, psc.PSubscribe("ev*"), "PSubscribe")
 	assert.NoError(t, psc.Subscribe("e1"), "Subscribe")
 
@@ -1021,7 +1066,7 @@ func runScriptCommands(t *testing.T, c *Cluster, wg *sync.WaitGroup) {
 		return 1
 	`)
 
-	conn := c.Get().(*ClusterConn)
+	conn := c.Get().Raw().(*ClusterConn)
 	defer func() { _ = conn.Close() }()
 	require.NoError(t, conn.Bind("scr{a}1", "src{a}2"), "Bind")
 
@@ -1048,7 +1093,7 @@ func runCommands(t *testing.T, c *Cluster, cmds []redisCmd, wg *sync.WaitGroup) 
 	defer wg.Done()
 
 	for _, cmd := range cmds {
-		conn := c.Get()
+		conn := c.Get().Raw()
 		res, err := conn.Do(cmd.name, cmd.args...)
 		if cmd.errMsg != "" {
 			if assert.Error(t, err, cmd.name) {

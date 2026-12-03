@@ -142,7 +142,7 @@ func BenchmarkPool(b *testing.B) {
 	defer p.Close()
 
 	// Fill the pool.
-	c := p.Get()
+	c := p.Get().Raw()
 	if err := c.Err(); err != nil {
 		b.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func BenchmarkPool(b *testing.B) {
 	b.StartTimer()
 
 	for i := 0; i < b.N; i++ {
-		c := p.Get()
+		c := p.Get().Raw()
 		if _, err := c.Do("PING"); err != nil {
 			b.Fatal(err)
 		}
@@ -199,7 +199,7 @@ func BenchmarkPoolConcurrent(b *testing.B) {
 	// Fill the pool.
 	conns := make([]redigox.Conn, numConcurrent)
 	for i := range conns {
-		c := p.Get()
+		c := p.Get().Raw()
 		if err := c.Err(); err != nil {
 			b.Fatal(err)
 		}
@@ -218,7 +218,7 @@ func BenchmarkPoolConcurrent(b *testing.B) {
 		go func() {
 			defer wg.Done()
 			for i := 0; i < b.N; i++ {
-				c := p.Get()
+				c := p.Get().Raw()
 				_, err := c.Do("PING")
 				require.NoError(b, err)
 				c.Close()

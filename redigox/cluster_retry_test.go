@@ -57,7 +57,7 @@ func TestRetryConnAsk(t *testing.T) {
 	defer func() { _ = c.Close() }()
 	require.NoError(t, c.Refresh(), "Refresh")
 
-	conn := c.Get()
+	conn := c.Get().Raw()
 	defer func() { _ = conn.Close() }()
 
 	_, err := conn.Do("GET", "x")
@@ -119,7 +119,7 @@ func TestRetryConnAskDistinctServers(t *testing.T) {
 	defer func() { _ = c.Close() }()
 	require.NoError(t, c.Refresh(), "Refresh")
 
-	conn := c.Get()
+	conn := c.Get().Raw()
 	defer func() { _ = conn.Close() }()
 
 	rc, err := RetryConn(conn, 3, time.Second)
@@ -160,7 +160,7 @@ func TestRetryConnTryAgain(t *testing.T) {
 	defer func() { _ = c.Close() }()
 	require.NoError(t, c.Refresh(), "Refresh")
 
-	conn := c.Get()
+	conn := c.Get().Raw()
 	defer func() { _ = conn.Close() }()
 
 	_, err := conn.Do("GET", "x")
@@ -182,7 +182,7 @@ func TestRetryConnErrs(t *testing.T) {
 	}
 	defer func() { _ = c.Close() }()
 
-	conn := c.Get()
+	conn := c.Get().Raw()
 	require.NoError(t, conn.Close(), "Close")
 
 	rc, err := RetryConn(conn, 3, time.Second)
@@ -210,7 +210,7 @@ func testRetryConnTooManyAttempts(t *testing.T, ports []string) {
 	require.NoError(t, c.Refresh(), "Refresh")
 
 	// create a connection and bind to key "a"
-	conn := c.Get()
+	conn := c.Get().Raw()
 	defer func() { _ = conn.Close() }()
 	require.NoError(t, conn.(*ClusterConn).Bind("a"), "Bind")
 
@@ -234,7 +234,7 @@ func testRetryConnMoved(t *testing.T, ports []string) {
 	require.NoError(t, c.Refresh(), "Refresh")
 
 	// create a connection and bind to key "a"
-	conn := c.Get()
+	conn := c.Get().Raw()
 	defer func() { _ = conn.Close() }()
 	require.NoError(t, conn.(*ClusterConn).Bind("a"), "Bind")
 
@@ -300,7 +300,7 @@ func testRetryConnTriggerRefreshes(t *testing.T, ports []string) {
 	}
 	defer func() { _ = c.Close() }()
 
-	conn := c.Get()
+	conn := c.Get().Raw()
 	conn, _ = RetryConn(conn, 3, 100*time.Millisecond)
 	defer func() { _ = conn.Close() }()
 

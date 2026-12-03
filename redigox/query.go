@@ -3,58 +3,64 @@ package redigox
 import (
 	"errors"
 	"fmt"
-	"slices"
 )
 
-// QueryConn adds typed commands to a Redigo connection.
+// QueryConn adds typed queries and pipelines to a single connection.
 type QueryConn struct {
-	Conn
-}
-
-// DialQuery connects to a Redis server and returns a QueryConn.
-func DialQuery(network, address string, options ...DialOption) (QueryConn, error) {
-	conn, err := Dial(network, address, options...)
-	if err != nil {
-		return QueryConn{}, err
-	}
-	return WrapConn(conn), nil
+	c Conn
 }
 
 // WrapConn returns a QueryConn backed by conn. Closing it closes conn.
 func WrapConn(conn Conn) QueryConn {
-	return QueryConn{Conn: conn}
+	return QueryConn{c: conn}
 }
 
-// Command is a Redis command bound to a connection.
-type Command struct {
-	conn commandExecutor
-	name string
-	args []any
+// Raw returns the underlying connection. It has the same lifetime as c.
+func (c QueryConn) Raw() Conn {
+	return c.c
 }
 
-type commandExecutor interface {
-	Do(string, ...any) (any, error)
-}
-
-// Cmd prepares a command. Each query on the command executes it once.
-func (c QueryConn) Cmd(command string, args ...any) Command {
-	return newCommand(c.Conn, command, args)
-}
-
-func newCommand(conn commandExecutor, command string, args []any) Command {
-	return Command{conn: conn, name: command, args: slices.Clone(args)}
-}
-
-func (c Command) do() (any, error) {
-	if c.conn == nil {
-		return nil, errors.New("redigox: command has no connection")
+// Close closes or returns the underlying connection.
+func (c QueryConn) Close() error {
+	if c.c == nil {
+		return nil
 	}
-	return c.conn.Do(c.name, c.args...)
+	return c.c.Close()
+}
+
+var errNoQueryConn = errors.New("redigox: query has no connection")
+
+// Result holds a reply or error from Cmd or Pipeline.Receive.
+type Result struct {
+	value any
+	err   error
+}
+
+// Cmd executes the command and returns its reply for typed queries.
+func (c QueryConn) Cmd(command string, args ...any) Result {
+	if c.c == nil {
+		return Result{err: errNoQueryConn}
+	}
+	return receivedResult(c.c.Do(command, args...))
+}
+
+func receivedResult(reply any, err error) Result {
+	if reply == nil && err == nil {
+		err = ErrNil
+	}
+	return Result{value: reply, err: err}
+}
+
+func (r Result) reply() (any, error) {
+	if r.value == nil && r.err == nil {
+		return nil, errNoQueryConn
+	}
+	return r.value, r.err
 }
 
 // arrayReply distinguishes a null reply from an empty array.
-func (c Command) arrayReply() ([]any, bool, error) {
-	reply, err := c.do()
+func (r Result) arrayReply() ([]any, bool, error) {
+	reply, err := r.reply()
 	var values []any
 	if err == nil {
 		values, err = Values(reply)
@@ -96,10 +102,10 @@ func convFunc[T RedisType]() func(any) (T, error) {
 	return converter.(func(any) (T, error))
 }
 
-// Query executes the command and converts its reply to one value of type T.
+// Get decodes the result to one value of type T.
 // A null reply or ErrNil returns the zero value, false, and a nil error.
-func (c Command) Query[T RedisType]() (T, bool, error) {
-	reply, err := c.do()
+func (r Result) Get[T RedisType]() (T, bool, error) {
+	reply, err := r.reply()
 	var zero T
 	if errors.Is(err, ErrNil) {
 		return zero, false, nil
@@ -119,10 +125,10 @@ func (c Command) Query[T RedisType]() (T, bool, error) {
 	return value, true, nil
 }
 
-// QuerySlice decodes an array and returns a presence flag for each item.
+// GetSlice decodes an array and returns a presence flag for each item.
 // A null item leaves the corresponding value at its zero value.
-func (c Command) QuerySlice[T RedisType]() ([]T, []bool, error) {
-	values, ok, err := c.arrayReply()
+func (r Result) GetSlice[T RedisType]() ([]T, []bool, error) {
+	values, ok, err := r.arrayReply()
 	if !ok {
 		return nil, nil, err
 	}
@@ -139,14 +145,14 @@ func (c Command) QuerySlice[T RedisType]() ([]T, []bool, error) {
 	return result, present, nil
 }
 
-// QueryMap decodes an array of alternating keys and values. Null keys are
+// GetMap decodes an array of alternating keys and values. Null keys are
 // rejected, and null values are stored as the zero value of V.
 // A null reply returns an empty map.
-func (c Command) QueryMap[K interface {
+func (r Result) GetMap[K interface {
 	comparable
 	RedisType
 }, V RedisType]() (map[K]V, error) {
-	values, _, err := c.arrayReply()
+	values, _, err := r.arrayReply()
 	if err != nil {
 		return nil, err
 	}
@@ -174,12 +180,12 @@ func (c Command) QueryMap[K interface {
 	return result, nil
 }
 
-// QueryT2 decodes two positional values and their presence flags.
-func (c Command) QueryT2[A, B RedisType]() (T2[A, B], [2]bool, error) {
+// GetT2 decodes two positional values and their presence flags.
+func (r Result) GetT2[A, B RedisType]() (T2[A, B], [2]bool, error) {
 	type R = T2[A, B]
 	var result R
 	var present [2]bool
-	values, ok, err := c.arrayReply()
+	values, ok, err := r.arrayReply()
 	if !ok {
 		return result, present, err
 	}
@@ -204,12 +210,12 @@ func (c Command) QueryT2[A, B RedisType]() (T2[A, B], [2]bool, error) {
 	return result, present, nil
 }
 
-// QueryT3 decodes three positional values and their presence flags.
-func (c Command) QueryT3[A, B, C RedisType]() (T3[A, B, C], [3]bool, error) {
+// GetT3 decodes three positional values and their presence flags.
+func (r Result) GetT3[A, B, C RedisType]() (T3[A, B, C], [3]bool, error) {
 	type R = T3[A, B, C]
 	var result R
 	var present [3]bool
-	values, ok, err := c.arrayReply()
+	values, ok, err := r.arrayReply()
 	if !ok {
 		return result, present, err
 	}
@@ -235,12 +241,12 @@ func (c Command) QueryT3[A, B, C RedisType]() (T3[A, B, C], [3]bool, error) {
 	return result, present, nil
 }
 
-// QueryT4 decodes four positional values and their presence flags.
-func (c Command) QueryT4[A, B, C, D RedisType]() (T4[A, B, C, D], [4]bool, error) {
+// GetT4 decodes four positional values and their presence flags.
+func (r Result) GetT4[A, B, C, D RedisType]() (T4[A, B, C, D], [4]bool, error) {
 	type R = T4[A, B, C, D]
 	var result R
 	var present [4]bool
-	values, ok, err := c.arrayReply()
+	values, ok, err := r.arrayReply()
 	if !ok {
 		return result, present, err
 	}
@@ -267,12 +273,12 @@ func (c Command) QueryT4[A, B, C, D RedisType]() (T4[A, B, C, D], [4]bool, error
 	return result, present, nil
 }
 
-// QueryT5 decodes five positional values and their presence flags.
-func (c Command) QueryT5[A, B, C, D, E RedisType]() (T5[A, B, C, D, E], [5]bool, error) {
+// GetT5 decodes five positional values and their presence flags.
+func (r Result) GetT5[A, B, C, D, E RedisType]() (T5[A, B, C, D, E], [5]bool, error) {
 	type R = T5[A, B, C, D, E]
 	var result R
 	var present [5]bool
-	values, ok, err := c.arrayReply()
+	values, ok, err := r.arrayReply()
 	if !ok {
 		return result, present, err
 	}
@@ -300,12 +306,12 @@ func (c Command) QueryT5[A, B, C, D, E RedisType]() (T5[A, B, C, D, E], [5]bool,
 	return result, present, nil
 }
 
-// QueryT6 decodes six positional values and their presence flags.
-func (c Command) QueryT6[A, B, C, D, E, F RedisType]() (T6[A, B, C, D, E, F], [6]bool, error) {
+// GetT6 decodes six positional values and their presence flags.
+func (r Result) GetT6[A, B, C, D, E, F RedisType]() (T6[A, B, C, D, E, F], [6]bool, error) {
 	type R = T6[A, B, C, D, E, F]
 	var result R
 	var present [6]bool
-	values, ok, err := c.arrayReply()
+	values, ok, err := r.arrayReply()
 	if !ok {
 		return result, present, err
 	}
@@ -334,12 +340,12 @@ func (c Command) QueryT6[A, B, C, D, E, F RedisType]() (T6[A, B, C, D, E, F], [6
 	return result, present, nil
 }
 
-// QueryT7 decodes seven positional values and their presence flags.
-func (c Command) QueryT7[A, B, C, D, E, F, G RedisType]() (T7[A, B, C, D, E, F, G], [7]bool, error) {
+// GetT7 decodes seven positional values and their presence flags.
+func (r Result) GetT7[A, B, C, D, E, F, G RedisType]() (T7[A, B, C, D, E, F, G], [7]bool, error) {
 	type R = T7[A, B, C, D, E, F, G]
 	var result R
 	var present [7]bool
-	values, ok, err := c.arrayReply()
+	values, ok, err := r.arrayReply()
 	if !ok {
 		return result, present, err
 	}
@@ -369,12 +375,12 @@ func (c Command) QueryT7[A, B, C, D, E, F, G RedisType]() (T7[A, B, C, D, E, F, 
 	return result, present, nil
 }
 
-// QueryT8 decodes eight positional values and their presence flags.
-func (c Command) QueryT8[A, B, C, D, E, F, G, H RedisType]() (T8[A, B, C, D, E, F, G, H], [8]bool, error) {
+// GetT8 decodes eight positional values and their presence flags.
+func (r Result) GetT8[A, B, C, D, E, F, G, H RedisType]() (T8[A, B, C, D, E, F, G, H], [8]bool, error) {
 	type R = T8[A, B, C, D, E, F, G, H]
 	var result R
 	var present [8]bool
-	values, ok, err := c.arrayReply()
+	values, ok, err := r.arrayReply()
 	if !ok {
 		return result, present, err
 	}
@@ -405,11 +411,11 @@ func (c Command) QueryT8[A, B, C, D, E, F, G, H RedisType]() (T8[A, B, C, D, E, 
 	return result, present, nil
 }
 
-// QueryT2Slice decodes each sub-array as a two-field tuple and pairs it with
+// GetT2Slice decodes each sub-array as a two-field tuple and pairs it with
 // its presence flags.
-func (c Command) QueryT2Slice[A, B RedisType]() ([]T2[T2[A, B], [2]bool], error) {
+func (r Result) GetT2Slice[A, B RedisType]() ([]T2[T2[A, B], [2]bool], error) {
 	type R = T2[T2[A, B], [2]bool]
-	values, ok, err := c.arrayReply()
+	values, ok, err := r.arrayReply()
 	if !ok {
 		return nil, err
 	}
@@ -448,11 +454,11 @@ func (c Command) QueryT2Slice[A, B RedisType]() ([]T2[T2[A, B], [2]bool], error)
 	return result, nil
 }
 
-// QueryT3Slice decodes each sub-array as a three-field tuple and pairs it with
+// GetT3Slice decodes each sub-array as a three-field tuple and pairs it with
 // its presence flags.
-func (c Command) QueryT3Slice[A, B, C RedisType]() ([]T2[T3[A, B, C], [3]bool], error) {
+func (r Result) GetT3Slice[A, B, C RedisType]() ([]T2[T3[A, B, C], [3]bool], error) {
 	type R = T2[T3[A, B, C], [3]bool]
-	values, ok, err := c.arrayReply()
+	values, ok, err := r.arrayReply()
 	if !ok {
 		return nil, err
 	}
@@ -493,11 +499,11 @@ func (c Command) QueryT3Slice[A, B, C RedisType]() ([]T2[T3[A, B, C], [3]bool], 
 	return result, nil
 }
 
-// QueryT4Slice decodes each sub-array as a four-field tuple and pairs it with
+// GetT4Slice decodes each sub-array as a four-field tuple and pairs it with
 // its presence flags.
-func (c Command) QueryT4Slice[A, B, C, D RedisType]() ([]T2[T4[A, B, C, D], [4]bool], error) {
+func (r Result) GetT4Slice[A, B, C, D RedisType]() ([]T2[T4[A, B, C, D], [4]bool], error) {
 	type R = T2[T4[A, B, C, D], [4]bool]
-	values, ok, err := c.arrayReply()
+	values, ok, err := r.arrayReply()
 	if !ok {
 		return nil, err
 	}

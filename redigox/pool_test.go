@@ -121,6 +121,160 @@ func (d *poolDialer) dialContext(ctx context.Context) (redigox.Conn, error) {
 	return &poolTestConn{d: d, Conn: c}, nil
 }
 
+func TestPoolWithConn(t *testing.T) {
+	d := poolDialer{t: t}
+	pool := &redigox.Pool{MaxIdle: 1, MaxActive: 1, Dial: d.dial}
+	t.Cleanup(func() { require.NoError(t, pool.Close()) })
+
+	err := pool.WithConn(func(conn redigox.Conn) error {
+		require.NoError(t, conn.Send("ECHO", "first"))
+		require.NoError(t, conn.Send("ECHO", "second"))
+		require.NoError(t, conn.Flush())
+		for _, expected := range []string{"first", "second"} {
+			reply, err := conn.Receive()
+			require.NoError(t, err)
+			value, err := redigox.String(reply)
+			require.NoError(t, err)
+			require.Equal(t, expected, value)
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	d.check("after successful callback", pool, 1, 1, 0)
+
+	callbackErr := errors.New("stop reading pipeline")
+	err = pool.WithConn(func(conn redigox.Conn) error {
+		require.NoError(t, conn.Send("ECHO", "unread"))
+		require.NoError(t, conn.Flush())
+		return callbackErr
+	})
+	require.ErrorIs(t, err, callbackErr)
+	d.check("after failed callback", pool, 1, 1, 0)
+
+	require.PanicsWithValue(t, "stop callback", func() {
+		_ = pool.WithConn(func(redigox.Conn) error { panic("stop callback") })
+	})
+	d.check("after callback panics", pool, 1, 1, 0)
+
+	reply, err := pool.Do("ECHO", "next")
+	require.NoError(t, err)
+	value, err := redigox.String(reply)
+	require.NoError(t, err)
+	require.Equal(t, "next", value)
+}
+
+func TestPoolPipe(t *testing.T) {
+	d := poolDialer{t: t}
+	pool := &redigox.Pool{MaxIdle: 1, MaxActive: 1, Dial: d.dial}
+	t.Cleanup(func() { require.NoError(t, pool.Close()) })
+	conn := pool.Get()
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+
+	var number, commandError, tail, missing redigox.Result
+	var pipeline *redigox.Pipeline
+	err := conn.Pipe(func(p *redigox.Pipeline) error {
+		pipeline = p
+		require.NoError(t, p.Send("ECHO", "42"))
+		require.NoError(t, p.Send("ECHO"))
+		require.NoError(t, p.Send("ECHO", "tail"))
+		require.NoError(t, p.Send("EVAL", "return nil", 0))
+		_, _, err := p.Receive().Get[string]()
+		require.ErrorContains(t, err, "no flushed reply")
+		require.NoError(t, p.Flush())
+		number, commandError, tail = p.Receive(), p.Receive(), p.Receive()
+		missing = p.Receive()
+		return nil
+	})
+	require.NoError(t, err)
+	d.check("after pipeline", pool, 1, 1, 1)
+
+	value, present, err := number.Get[int64]()
+	require.NoError(t, err)
+	require.True(t, present)
+	require.Equal(t, int64(42), value)
+	_, _, err = commandError.Get[string]()
+	require.ErrorContains(t, err, "wrong number of arguments")
+	last, present, err := tail.Get[string]()
+	require.NoError(t, err)
+	require.True(t, present)
+	require.Equal(t, "tail", last)
+	empty, present, err := missing.Get[string]()
+	require.NoError(t, err)
+	require.False(t, present)
+	require.Empty(t, empty)
+	fields, err := missing.GetMap[string, string]()
+	require.NoError(t, err)
+	require.NotNil(t, fields)
+	require.Empty(t, fields)
+	require.ErrorContains(t, pipeline.Send("PING"), "pipeline is closed")
+
+	sent := len(d.commands)
+	callbackErr := errors.New("stop pipeline")
+	err = conn.Pipe(func(p *redigox.Pipeline) error {
+		require.NoError(t, p.Send("ECHO", "unflushed"))
+		return callbackErr
+	})
+	require.ErrorIs(t, err, callbackErr)
+	require.Len(t, d.commands, sent)
+	err = conn.Pipe(func(p *redigox.Pipeline) error {
+		require.NoError(t, p.Send("ECHO", "unread"))
+		return p.Flush()
+	})
+	require.ErrorContains(t, err, "1 unread replies")
+	d.check("after unfinished pipeline", pool, 1, 1, 1)
+
+	next, present, err := conn.Cmd("ECHO", "next").Get[string]()
+	require.NoError(t, err)
+	require.True(t, present)
+	require.Equal(t, "next", next)
+	require.NoError(t, conn.Close())
+	d.check("after returning connection", pool, 1, 1, 0)
+}
+
+func TestPoolGetQueryConn(t *testing.T) {
+	d := poolDialer{t: t}
+	pool := &redigox.Pool{MaxIdle: 1, MaxActive: 1, Dial: d.dial}
+	t.Cleanup(func() { require.NoError(t, pool.Close()) })
+
+	conn := pool.Get()
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	result := conn.Cmd("ECHO", "borrowed")
+	require.Equal(t, []string{"ECHO"}, d.commands)
+	value, present, err := result.Get[string]()
+	require.NoError(t, err)
+	require.True(t, present)
+	require.Equal(t, "borrowed", value)
+
+	_, _, err = pool.Get().Cmd("PING").Get[string]()
+	require.ErrorIs(t, err, redigox.ErrPoolExhausted)
+	require.ErrorIs(t, pool.Get().Pipe(func(*redigox.Pipeline) error {
+		t.Fatal("pipeline ran without a connection")
+		return nil
+	}), redigox.ErrPoolExhausted)
+	require.NoError(t, conn.Close())
+
+	value, present, err = result.Get[string]()
+	require.NoError(t, err)
+	require.True(t, present)
+	require.Equal(t, "borrowed", value)
+	require.Equal(t, []string{"ECHO"}, d.commands)
+
+	next, err := pool.GetContext(context.Background())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, next.Close()) })
+	require.NoError(t, next.Pipe(func(p *redigox.Pipeline) error {
+		require.NoError(t, p.Send("PING"))
+		require.NoError(t, p.Flush())
+		pong, present, err := p.Receive().Get[string]()
+		require.NoError(t, err)
+		require.True(t, present)
+		require.Equal(t, "PONG", pong)
+		return nil
+	}))
+	require.NoError(t, next.Close())
+	d.check("after returning both query connections", pool, 1, 1, 0)
+}
+
 func (d *poolDialer) check(message string, p *redigox.Pool, dialed, open, inuse int) {
 	d.t.Helper()
 	d.checkAll(message, p, dialed, open, inuse, 0, 0)
@@ -172,10 +326,10 @@ func TestPoolReuse(t *testing.T) {
 	}
 
 	for i := 0; i < 10; i++ {
-		c1 := p.Get()
+		c1 := p.Get().Raw()
 		_, err := c1.Do("PING")
 		require.NoError(t, err)
-		c2 := p.Get()
+		c2 := p.Get().Raw()
 		_, err = c2.Do("PING")
 		require.NoError(t, err)
 		require.NoError(t, c1.Close())
@@ -196,13 +350,13 @@ func TestPoolMaxIdle(t *testing.T) {
 	defer p.Close()
 
 	for i := 0; i < 10; i++ {
-		c1 := p.Get()
+		c1 := p.Get().Raw()
 		_, err = c1.Do("PING")
 		require.NoError(t, err)
-		c2 := p.Get()
+		c2 := p.Get().Raw()
 		_, err = c2.Do("PING")
 		require.NoError(t, err)
-		c3 := p.Get()
+		c3 := p.Get().Raw()
 		_, err = c3.Do("PING")
 		require.NoError(t, err)
 		require.NoError(t, c1.Close())
@@ -222,7 +376,7 @@ func TestPoolError(t *testing.T) {
 	}
 	defer p.Close()
 
-	c := p.Get()
+	c := p.Get().Raw()
 	_, err := c.Do("ERR", io.EOF)
 	require.NoError(t, err)
 	if c.Err() == nil {
@@ -230,7 +384,7 @@ func TestPoolError(t *testing.T) {
 	}
 	c.Close()
 
-	c = p.Get()
+	c = p.Get().Raw()
 	_, err = c.Do("ERR", io.EOF)
 	require.NoError(t, err)
 	c.Close()
@@ -246,13 +400,13 @@ func TestPoolClose(t *testing.T) {
 	}
 	defer p.Close()
 
-	c1 := p.Get()
+	c1 := p.Get().Raw()
 	_, err := c1.Do("PING")
 	require.NoError(t, err)
-	c2 := p.Get()
+	c2 := p.Get().Raw()
 	_, err = c2.Do("PING")
 	require.NoError(t, err)
-	c3 := p.Get()
+	c3 := p.Get().Raw()
 	_, err = c3.Do("PING")
 	require.NoError(t, err)
 
@@ -276,7 +430,7 @@ func TestPoolClose(t *testing.T) {
 
 	d.check("after conn close", p, 3, 0, 0)
 
-	c1 = p.Get()
+	c1 = p.Get().Raw()
 	if _, err := c1.Do("PING"); err == nil {
 		t.Errorf("expected error after pool closed")
 	}
@@ -290,7 +444,7 @@ func TestPoolClosedConn(t *testing.T) {
 		Dial:        d.dial,
 	}
 	defer p.Close()
-	c := p.Get()
+	c := p.Get().Raw()
 	if c.Err() != nil {
 		t.Fatal("get failed")
 	}
@@ -325,7 +479,7 @@ func TestPoolIdleTimeout(t *testing.T) {
 	redigox.SetNowFunc(func() time.Time { return now })
 	defer redigox.SetNowFunc(time.Now)
 
-	c := p.Get()
+	c := p.Get().Raw()
 	_, err := c.Do("PING")
 	require.NoError(t, err)
 	c.Close()
@@ -334,7 +488,7 @@ func TestPoolIdleTimeout(t *testing.T) {
 
 	now = now.Add(p.IdleTimeout + 1)
 
-	c = p.Get()
+	c = p.Get().Raw()
 	_, err = c.Do("PING")
 	require.NoError(t, err)
 	c.Close()
@@ -355,7 +509,7 @@ func TestPoolMaxLifetime(t *testing.T) {
 	redigox.SetNowFunc(func() time.Time { return now })
 	defer redigox.SetNowFunc(time.Now)
 
-	c := p.Get()
+	c := p.Get().Raw()
 	_, err := c.Do("PING")
 	require.NoError(t, err)
 	c.Close()
@@ -364,7 +518,7 @@ func TestPoolMaxLifetime(t *testing.T) {
 
 	now = now.Add(p.MaxConnLifetime + 1)
 
-	c = p.Get()
+	c = p.Get().Raw()
 	_, err = c.Do("PING")
 	require.NoError(t, err)
 	c.Close()
@@ -378,7 +532,7 @@ func TestPoolConcurrenSendReceive(t *testing.T) {
 	}
 	defer p.Close()
 
-	c := p.Get()
+	c := p.Get().Raw()
 	done := make(chan error, 1)
 	go func() {
 		_, err := c.Receive()
@@ -406,7 +560,7 @@ func TestPoolBorrowCheck(t *testing.T) {
 				defer func() {
 					require.NoError(t, c.Close())
 				}()
-				_, err = redigox.DoContext(c, ctx, "PING")
+				_, err = redigox.DoContext(c.Raw(), ctx, "PING")
 				require.NoError(t, err)
 			}()
 		}
@@ -545,16 +699,16 @@ func TestPoolMaxActive(t *testing.T) {
 	}
 	defer p.Close()
 
-	c1 := p.Get()
+	c1 := p.Get().Raw()
 	_, err := c1.Do("PING")
 	require.NoError(t, err)
-	c2 := p.Get()
+	c2 := p.Get().Raw()
 	_, err = c2.Do("PING")
 	require.NoError(t, err)
 
 	d.check("1", p, 2, 2, 2)
 
-	c3 := p.Get()
+	c3 := p.Get().Raw()
 	if _, err := c3.Do("PING"); err != redigox.ErrPoolExhausted {
 		t.Errorf("expected pool exhausted")
 	}
@@ -564,7 +718,7 @@ func TestPoolMaxActive(t *testing.T) {
 	c2.Close()
 	d.check("3", p, 2, 2, 1)
 
-	c3 = p.Get()
+	c3 = p.Get().Raw()
 	if _, err := c3.Do("PING"); err != nil {
 		t.Errorf("expected good channel, err=%v", err)
 	}
@@ -583,10 +737,10 @@ func TestPoolWaitStats(t *testing.T) {
 	}
 	defer p.Close()
 
-	c1 := p.Get()
+	c1 := p.Get().Raw()
 	_, err := c1.Do("PING")
 	require.NoError(t, err)
-	c2 := p.Get()
+	c2 := p.Get().Raw()
 	_, err = c2.Do("PING")
 	require.NoError(t, err)
 
@@ -598,7 +752,7 @@ func TestPoolWaitStats(t *testing.T) {
 		c1.Close()
 	}()
 
-	c3 := p.Get()
+	c3 := p.Get().Raw()
 	d.checkAll("2", p, 2, 2, 2, 1, time.Since(start))
 
 	if _, err := c3.Do("PING"); err != nil {
@@ -615,7 +769,7 @@ func TestPoolMonitorCleanup(t *testing.T) {
 	}
 	defer p.Close()
 
-	c := p.Get()
+	c := p.Get().Raw()
 	require.NoError(t, c.Send("MONITOR"))
 	c.Close()
 
@@ -631,7 +785,7 @@ func TestPoolPubSubCleanup(t *testing.T) {
 	}
 	defer p.Close()
 
-	c := p.Get()
+	c := p.Get().Raw()
 	require.NoError(t, c.Send("SUBSCRIBE", "x"))
 	c.Close()
 
@@ -641,7 +795,7 @@ func TestPoolPubSubCleanup(t *testing.T) {
 	}
 	d.commands = nil
 
-	c = p.Get()
+	c = p.Get().Raw()
 	require.NoError(t, c.Send("PSUBSCRIBE", "x*"))
 	c.Close()
 
@@ -661,7 +815,7 @@ func TestPoolTransactionCleanup(t *testing.T) {
 	}
 	defer p.Close()
 
-	c := p.Get()
+	c := p.Get().Raw()
 	_, err := c.Do("WATCH", "key")
 	require.NoError(t, err)
 	_, err = c.Do("PING")
@@ -674,7 +828,7 @@ func TestPoolTransactionCleanup(t *testing.T) {
 	}
 	d.commands = nil
 
-	c = p.Get()
+	c = p.Get().Raw()
 	_, err = c.Do("WATCH", "key")
 	require.NoError(t, err)
 	_, err = c.Do("UNWATCH")
@@ -689,7 +843,7 @@ func TestPoolTransactionCleanup(t *testing.T) {
 	}
 	d.commands = nil
 
-	c = p.Get()
+	c = p.Get().Raw()
 	_, err = c.Do("WATCH", "key")
 	require.NoError(t, err)
 	_, err = c.Do("MULTI")
@@ -704,7 +858,7 @@ func TestPoolTransactionCleanup(t *testing.T) {
 	}
 	d.commands = nil
 
-	c = p.Get()
+	c = p.Get().Raw()
 	_, err = c.Do("WATCH", "key")
 	require.NoError(t, err)
 	_, err = c.Do("MULTI")
@@ -721,7 +875,7 @@ func TestPoolTransactionCleanup(t *testing.T) {
 	}
 	d.commands = nil
 
-	c = p.Get()
+	c = p.Get().Raw()
 	_, err = c.Do("WATCH", "key")
 	require.NoError(t, err)
 	_, err = c.Do("MULTI")
@@ -743,7 +897,7 @@ func startGoroutines(p *redigox.Pool, cmd string, args ...any) chan error {
 	errs := make(chan error, testGoRoutines)
 	for i := 0; i < cap(errs); i++ {
 		go func() {
-			c := p.Get()
+			c := p.Get().Raw()
 			_, err := c.Do(cmd, args...)
 			c.Close()
 			errs <- err
@@ -763,7 +917,7 @@ func TestWaitPool(t *testing.T) {
 	}
 	defer p.Close()
 
-	c := p.Get()
+	c := p.Get().Raw()
 	start := time.Now()
 	errs := startGoroutines(p, "PING")
 	d.check("before close", p, 1, 1, 1)
@@ -792,7 +946,7 @@ func TestWaitPoolClose(t *testing.T) {
 	}
 	defer p.Close()
 
-	c := p.Get()
+	c := p.Get().Raw()
 	if _, err := c.Do("PING"); err != nil {
 		t.Fatal(err)
 	}
@@ -829,7 +983,7 @@ func TestWaitPoolCommandError(t *testing.T) {
 	}
 	defer p.Close()
 
-	c := p.Get()
+	c := p.Get().Raw()
 	start := time.Now()
 	errs := startGoroutines(p, "ERR", testErr)
 	d.check("before close", p, 1, 1, 1)
@@ -859,7 +1013,7 @@ func TestWaitPoolDialError(t *testing.T) {
 	}
 	defer p.Close()
 
-	c := p.Get()
+	c := p.Get().Raw()
 	start := time.Now()
 	errs := startGoroutines(p, "ERR", testErr)
 	d.check("before close", p, 1, 1, 1)
@@ -917,7 +1071,7 @@ func TestLocking_TestOnBorrowFails_PoolDoesntCrash(t *testing.T) {
 	// Fill the pool with idle connections.
 	conns := make([]redigox.Conn, count)
 	for i := range conns {
-		conns[i] = p.Get()
+		conns[i] = p.Get().Raw()
 	}
 	for i := range conns {
 		conns[i].Close()
@@ -928,7 +1082,7 @@ func TestLocking_TestOnBorrowFails_PoolDoesntCrash(t *testing.T) {
 	wg.Add(count)
 	for i := 0; i < count; i++ {
 		go func() {
-			c := p.Get()
+			c := p.Get().Raw()
 			if c.Err() != nil {
 				t.Errorf("pool get failed: %v", c.Err())
 			}
@@ -945,7 +1099,7 @@ func TestLocking_TestOnBorrowFails_PoolDoesntCrash(t *testing.T) {
 func BenchmarkPoolGet(b *testing.B) {
 	b.StopTimer()
 	p := redigox.Pool{Dial: func() (redigox.Conn, error) { return redigox.DialDefaultServer() }, MaxIdle: 2}
-	c := p.Get()
+	c := p.Get().Raw()
 	if err := c.Err(); err != nil {
 		b.Fatal(err)
 	}
@@ -953,7 +1107,7 @@ func BenchmarkPoolGet(b *testing.B) {
 	defer p.Close()
 	b.StartTimer()
 	for i := 0; i < b.N; i++ {
-		c = p.Get()
+		c = p.Get().Raw()
 		c.Close()
 	}
 }
@@ -961,7 +1115,7 @@ func BenchmarkPoolGet(b *testing.B) {
 func BenchmarkPoolGetErr(b *testing.B) {
 	b.StopTimer()
 	p := redigox.Pool{Dial: func() (redigox.Conn, error) { return redigox.DialDefaultServer() }, MaxIdle: 2}
-	c := p.Get()
+	c := p.Get().Raw()
 	if err := c.Err(); err != nil {
 		b.Fatal(err)
 	}
@@ -969,7 +1123,7 @@ func BenchmarkPoolGetErr(b *testing.B) {
 	defer p.Close()
 	b.StartTimer()
 	for i := 0; i < b.N; i++ {
-		c = p.Get()
+		c = p.Get().Raw()
 		if err := c.Err(); err != nil {
 			b.Fatal(err)
 		}
@@ -980,7 +1134,7 @@ func BenchmarkPoolGetErr(b *testing.B) {
 func BenchmarkPoolGetPing(b *testing.B) {
 	b.StopTimer()
 	p := redigox.Pool{Dial: func() (redigox.Conn, error) { return redigox.DialDefaultServer() }, MaxIdle: 2}
-	c := p.Get()
+	c := p.Get().Raw()
 	if err := c.Err(); err != nil {
 		b.Fatal(err)
 	}
@@ -988,7 +1142,7 @@ func BenchmarkPoolGetPing(b *testing.B) {
 	defer p.Close()
 	b.StartTimer()
 	for i := 0; i < b.N; i++ {
-		c = p.Get()
+		c = p.Get().Raw()
 		if _, err := c.Do("PING"); err != nil {
 			b.Fatal(err)
 		}
@@ -1123,7 +1277,7 @@ func TestWaitPoolGetCanceledContext(t *testing.T) {
 		defer p.Close()
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		c := p.Get()
+		c := p.Get().Raw()
 		defer c.Close()
 		_, err := p.GetContext(ctx)
 		if err != context.Canceled {

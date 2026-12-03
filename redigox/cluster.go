@@ -90,11 +90,7 @@ func DialCluster(startupNodes []string, options ...DialOption) (*Cluster, error)
 		StartupNodes: slices.Clone(startupNodes),
 		DialOptions:  slices.Clone(options),
 		CreatePool: func(address string, options ...DialOption) (*Pool, error) {
-			return &Pool{
-				MaxIdle:     2,
-				IdleTimeout: time.Minute,
-				Dial:        func() (Conn, error) { return Dial("tcp", address, options...) },
-			}, nil
+			return newDialPool("tcp", address, options...), nil
 		},
 	}
 	if err := cluster.Refresh(); err != nil {
@@ -102,11 +98,6 @@ func DialCluster(startupNodes []string, options ...DialOption) (*Cluster, error)
 		return nil, err
 	}
 	return cluster, nil
-}
-
-// Cmd prepares a cluster command for a typed query.
-func (c *Cluster) Cmd(command string, args ...any) Command {
-	return newCommand(c, command, args)
 }
 
 // Do executes one command and releases the borrowed connection. It follows
@@ -370,18 +361,22 @@ func (c *Cluster) getConnForAddr(addr string, forceDial bool) (Conn, error) {
 	return c.getFromPool(p)
 }
 
-// get connection from the pool.
-// use GetContext if PoolWaitTime > 0
 func (c *Cluster) getFromPool(p *Pool) (Conn, error) {
-	if c.PoolWaitTime <= 0 {
-		conn := p.Get()
-		return conn, conn.Err()
+	ctx := context.Background()
+	if c.PoolWaitTime > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.PoolWaitTime)
+		defer cancel()
 	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), c.PoolWaitTime)
-	defer cancel()
-
-	return p.GetContext(ctx)
+	conn, err := p.getContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := conn.Err(); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return conn, nil
 }
 
 var errNoNodeForSlot = errors.New("redigox: cluster no node for slot")
@@ -480,22 +475,19 @@ func (c *Cluster) getNodeAddrs(preferReplicas bool) (addrs []string, replicas bo
 	return addrs, replicas
 }
 
-// Dial returns a connection the same way as Get, but it guarantees that the
-// connection will not be managed by the pool, even if CreatePool is set. The
-// actual returned type is *ClusterConn, see its documentation for details.
-func (c *Cluster) Dial() (Conn, error) {
+// Dial returns a query connection that dials a node without using its pool.
+func (c *Cluster) Dial() (QueryConn, error) {
 	conn := c.newConn(true)
 	if conn.err != nil {
-		return nil, conn.err
+		return QueryConn{}, conn.err
 	}
-	return conn, nil
+	return WrapConn(conn), nil
 }
 
-// Get returns a Conn interface that can be used to call redis commands
-// on the cluster. The application must close the returned connection. The
-// actual returned type is *ClusterConn, see its documentation for details.
-func (c *Cluster) Get() Conn {
-	return c.newConn(false)
+// Get returns a query connection that pins commands to a single node.
+// Close it after use. Raw returns its underlying *ClusterConn.
+func (c *Cluster) Get() QueryConn {
+	return WrapConn(c.newConn(false))
 }
 
 func (c *Cluster) newConn(forceDial bool) *ClusterConn {

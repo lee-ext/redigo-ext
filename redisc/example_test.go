@@ -96,12 +96,12 @@ func ExampleConn() {
 	`)
 
 	// get a connection from the cluster
-	conn := cluster.Get()
+	conn := cluster.Get().(*redisc.Conn)
 	defer func() { _ = conn.Close() }()
 
 	// bind it to the right node for the required keys, ahead of time
-	if err := redisc.BindConn(conn, "scr{a}1", "src{a}2"); err != nil {
-		log.Fatalf("BindConn failed: %v", err)
+	if err := conn.Bind("scr{a}1", "src{a}2"); err != nil {
+		log.Fatalf("Bind failed: %v", err)
 	}
 
 	// script.Do, sends the whole script on first use

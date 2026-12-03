@@ -31,14 +31,12 @@
 //     keys from the same slot, so that each group can safely be
 //     handled using the same connection.
 //
-//   - *Conn.Bind (or the BindConn package-level helper function)
-//     to explicitly specify the keys that will be used with the
+//   - *Conn.Bind to explicitly specify the keys that will be used with the
 //     connection so that the right node is selected, instead of
 //     relying on the automatic detection based on the first
 //     parameter of the command.
 //
-//   - *Conn.ReadOnly (or the ReadOnlyConn package-level helper
-//     function) to mark a connection as read-only, allowing
+//   - *Conn.ReadOnly to mark a connection as read-only, allowing
 //     commands to be served by a replica instead of the master.
 //
 //   - RetryConn to wrap a connection into one that automatically
@@ -128,19 +126,12 @@
 //	  }
 //	}
 //
-// The BindConn package-level function is provided as a helper for
-// this common use-case.
-//
 // The ReadOnly method marks the connection as read-only, meaning that
 // it will attempt to connect to a replica instead of the master node
 // for its slot. Once bound to a node, the READONLY redis command is
 // sent automatically, so it doesn't have to be sent explicitly before
 // use. ReadOnly must be called before the connection is bound to a
 // node, otherwise an error is returned.
-//
-// For the same reason as for Bind, a type assertion must be used to
-// call ReadOnly on a *Conn, so a package-level helper function is
-// also provided, ReadOnlyConn.
 //
 // There is no ReadWrite method, because it can be sent as a normal
 // redis command and will essentially end that connection (all commands

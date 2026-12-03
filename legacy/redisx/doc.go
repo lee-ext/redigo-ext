@@ -12,6 +12,5 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-// Package redisx contains experimental features for Redigo. Features in this
-// package may be modified or deleted at any time.
+// Package redisx preserves Redigo's experimental single-connection multiplexer.
 package redisx

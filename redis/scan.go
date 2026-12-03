@@ -690,7 +690,7 @@ func flattenStruct(args Args, v reflect.Value) Args {
 	}
 
 	for _, fs := range ss.l {
-		fv, err := fieldByIndexErr(v, fs.index)
+		fv, err := v.FieldByIndexErr(fs.index)
 		if err != nil {
 			// Nil item ignore.
 			continue

@@ -1,0 +1,296 @@
+// Copyright 2012 Gary Burd
+//
+// Licensed under the Apache License, Version 2.0 (the "License"): you may
+// not use this file except in compliance with the License. You may obtain
+// a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+// WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+// License for the specific language governing permissions and limitations
+// under the License.
+
+package legacy
+
+/*
+Legacy: fixture for the inactive unsigned integer converters.
+
+var (
+	maxUint64Str = strconv.FormatUint(math.MaxUint64, 10)
+)
+*/
+
+/*
+Legacy: tests for inactive slice and unsigned map converters.
+	{
+		"ints([[]byte, []byte])",
+		ve(redis.Ints([]any{[]byte("4"), []byte("5")})),
+		ve([]int{4, 5}, nil),
+	},
+	{
+		"ints([nt64, int64])",
+		ve(redis.Ints([]any{int64(4), int64(5)})),
+		ve([]int{4, 5}, nil),
+	},
+	{
+		"ints([[]byte, nil, []byte])",
+		ve(redis.Ints([]any{[]byte("4"), nil, []byte("5")})),
+		ve([]int{4, 0, 5}, nil),
+	},
+	{
+		"ints(nil)",
+		ve(redis.Ints(nil)),
+		ve([]int(nil), redis.ErrNil),
+	},
+	{
+		"int64s([[]byte, []byte])",
+		ve(redis.Int64s([]any{[]byte("4"), []byte("5")})),
+		ve([]int64{4, 5}, nil),
+	},
+	{
+		"int64s([int64, int64])",
+		ve(redis.Int64s([]any{int64(4), int64(5)})),
+		ve([]int64{4, 5}, nil),
+	},
+	{
+		"uint64s([[]byte, []byte])",
+		ve(redis.Uint64s([]any{[]byte(maxUint64Str), []byte("5")})),
+		ve([]uint64{math.MaxUint64, 5}, nil),
+	},
+	{
+		"Uint64Map([[]byte, []byte])",
+		ve(redis.Uint64Map([]any{[]byte("key1"), []byte(maxUint64Str), []byte("key2"), []byte("5")})),
+		ve(map[string]uint64{"key1": math.MaxUint64, "key2": 5}, nil),
+	},
+	{
+		"strings([[]byte, []byte])",
+		ve(redis.Strings([]any{[]byte("v1"), []byte("v2")})),
+		ve([]string{"v1", "v2"}, nil),
+	},
+	{
+		"strings([string, string])",
+		ve(redis.Strings([]any{"v1", "v2"})),
+		ve([]string{"v1", "v2"}, nil),
+	},
+*/
+
+/*
+Legacy: tests for inactive slice converters.
+	{
+		"byteslices([v1, v2])",
+		ve(redis.ByteSlices([]any{[]byte("v1"), []byte("v2")})),
+		ve([][]byte{[]byte("v1"), []byte("v2")}, nil),
+	},
+	{
+		"float64s([v1, v2])",
+		ve(redis.Float64s([]any{[]byte("1.234"), []byte("5.678")})),
+		ve([]float64{1.234, 5.678}, nil),
+	},
+*/
+
+/*
+Legacy: tests for inactive reply converters.
+	{
+		"float64Map([[]byte, []byte])",
+		ve(redis.Float64Map([]any{[]byte("key1"), []byte("1.234"), []byte("key2"), []byte("5.678")})),
+		ve(map[string]float64{"key1": 1.234, "key2": 5.678}, nil),
+	},
+	{
+		"uint64(1)",
+		ve(redis.Uint64(int64(1))),
+		ve(uint64(1), nil),
+	},
+	{
+		"uint64(-1)",
+		ve(redis.Uint64(int64(-1))),
+		ve(uint64(0), redis.ErrNegativeInt(-1)),
+	},
+	{
+		"positions([[1, 2], nil, [3, 4]])",
+		ve(redis.Positions([]any{[]any{[]byte("1"), []byte("2")}, nil, []any{[]byte("3"), []byte("4")}})),
+		ve([]*[2]float64{{1.0, 2.0}, nil, {3.0, 4.0}}, nil),
+	},
+	{
+		"SlowLogs(1, 1579625870, 3, {set, x, y}, localhost:1234, testClient",
+		ve(getSlowLog()),
+		ve(redis.SlowLog{ID: 1, Time: time.Unix(1579625870, 0), ExecutionTime: time.Duration(3) * time.Microsecond, Args: []string{"set", "x", "y"}, ClientAddr: "localhost:1234", ClientName: "testClient"}, nil),
+	},
+*/
+
+/*
+Legacy: fixture for the inactive SlowLogs converter.
+
+func getSlowLog() (redis.SlowLog, error) {
+	slowLogs, err := redis.SlowLogs([]any{[]any{int64(1), int64(1579625870), int64(3), []any{"set", "x", "y"}, "localhost:1234", "testClient"}})
+	if err != nil {
+		return redis.SlowLog{}, err
+	}
+	return slowLogs[0], nil
+}
+*/
+
+/*
+Legacy: integration tests for inactive monitoring reply converters.
+
+func TestSlowLog(t *testing.T) {
+	c, err := dial()
+	if err != nil {
+		t.Errorf("TestSlowLog failed during dial with error %v", err)
+		return
+	}
+	defer c.Close()
+
+	reply, err := c.Do("CONFIG", "GET", "slowlog-log-slower-than")
+	if err != nil {
+		t.Errorf("TestSlowLog failed during CONFIG GET slowlog-log-slower-than with error %v", err)
+		return
+	}
+	resultStr, err := redis.Strings(reply)
+	if err != nil {
+		t.Errorf("TestSlowLog failed during CONFIG GET slowlog-log-slower-than with error %v", err)
+		return
+	}
+	// Legacy: skip this check on Redis versions that predate SLOWLOG support.
+	if len(resultStr) == 0 {
+		return
+	}
+	slowLogSlowerThanOldCfg, err := strconv.Atoi(resultStr[1])
+	if err != nil {
+		t.Errorf("TestSlowLog failed during strconv.Atoi with error %v", err)
+		return
+	}
+	result, err := c.Do("CONFIG", "SET", "slowlog-log-slower-than", "0")
+	if err != nil && result != "OK" {
+		t.Errorf("TestSlowLog failed during CONFIG SET with error %v", err)
+		return
+	}
+	result, err = c.Do("SLOWLOG", "GET")
+	if err != nil {
+		t.Errorf("TestSlowLog failed during SLOWLOG GET with error %v", err)
+		return
+	}
+	slowLogs, err := redis.SlowLogs(result)
+	if err != nil {
+		t.Errorf("TestSlowLog failed during redis.SlowLogs with error %v", err)
+		return
+	}
+	slowLog := slowLogs[0]
+	if slowLog.Args[0] != "CONFIG" ||
+		slowLog.Args[1] != "SET" ||
+		slowLog.Args[2] != "slowlog-log-slower-than" ||
+		slowLog.Args[3] != "0" {
+		t.Errorf("%s=%+v, want %+v", "TestSlowLog test failed : ",
+			slowLog.Args[0]+" "+slowLog.Args[1]+" "+slowLog.Args[2]+" "+
+				slowLog.Args[3], "CONFIG SET slowlog-log-slower-than 0")
+	}
+	// reset the old configuration after test
+	result, err = c.Do("CONFIG", "SET", "slowlog-log-slower-than", slowLogSlowerThanOldCfg)
+	if err != nil && result != "OK" {
+		t.Errorf("TestSlowLog failed during CONFIG SET with error %v", err)
+		return
+	}
+}
+
+func TestLatency(t *testing.T) {
+	c, err := dial()
+	require.NoError(t, err)
+	defer c.Close()
+
+	reply, err := c.Do("CONFIG", "GET", "latency-monitor-threshold")
+	require.NoError(t, err)
+	resultStr, err := redis.Strings(reply)
+	require.NoError(t, err)
+	// LATENCY commands were added in 2.8.13 so might not be supported.
+	if len(resultStr) == 0 {
+		t.Skip("Latency commands not supported")
+	}
+	latencyMonitorThresholdOldCfg, err := strconv.Atoi(resultStr[1])
+	require.NoError(t, err)
+	// Enable latency monitoring for events that take 1ms or longer.
+	result, err := c.Do("CONFIG", "SET", "latency-monitor-threshold", "1")
+	// reset the old configuration after test.
+	defer func() {
+		res, err := c.Do("CONFIG", "SET", "latency-monitor-threshold", latencyMonitorThresholdOldCfg)
+		require.NoError(t, err)
+		require.Equal(t, "OK", res)
+	}()
+
+	require.NoError(t, err)
+	require.Equal(t, "OK", result)
+
+	// Sleep for 1ms to register a slow event.
+	_, err = c.Do("DEBUG", "SLEEP", 0.001)
+	require.NoError(t, err)
+
+	result, err = c.Do("LATENCY", "LATEST")
+	require.NoError(t, err)
+
+	latestLatencies, err := redis.Latencies(result)
+	require.NoError(t, err)
+
+	require.Equal(t, 1, len(latestLatencies))
+
+	latencyEvent := latestLatencies[0]
+
+	// The actual latency might be longer than 1ms
+	require.GreaterOrEqual(t, latencyEvent.Latest, time.Millisecond)
+	require.GreaterOrEqual(t, latencyEvent.Max, time.Millisecond)
+	expected := redis.Latency{
+		Name:   "command",
+		Latest: latencyEvent.Latest,
+		Max:    latencyEvent.Max,
+		Time:   latencyEvent.Time,
+	}
+	require.Equal(t, expected, latencyEvent)
+}
+
+func TestLatencyHistories(t *testing.T) {
+	c, err := dial()
+	require.NoError(t, err)
+	defer c.Close()
+
+	reply, err := c.Do("CONFIG", "GET", "latency-monitor-threshold")
+	require.NoError(t, err)
+	res, err := redis.Strings(reply)
+	require.NoError(t, err)
+
+	// LATENCY commands were added in 2.8.13 so might not be supported.
+	if len(res) == 0 {
+		t.Skip("Latency commands not supported")
+	}
+	latencyMonitorThresholdOldCfg, err := strconv.Atoi(res[1])
+	require.NoError(t, err)
+
+	// Reset so we're compatible with -count=X
+	_, err = c.Do("LATENCY", "RESET", "command")
+	require.NoError(t, err)
+
+	// Enable latency monitoring for events that take 1ms or longer
+	result, err := c.Do("CONFIG", "SET", "latency-monitor-threshold", "1")
+	// reset the old configuration after test.
+	defer func() {
+		res, err := c.Do("CONFIG", "SET", "latency-monitor-threshold", latencyMonitorThresholdOldCfg)
+		require.NoError(t, err)
+		require.Equal(t, "OK", res)
+	}()
+	require.NoError(t, err)
+	require.Equal(t, "OK", result)
+
+	// Sleep for 1ms to register a slow event
+	_, err = c.Do("DEBUG", "SLEEP", 0.001)
+	require.NoError(t, err)
+
+	result, err = c.Do("LATENCY", "HISTORY", "command")
+	require.NoError(t, err)
+
+	latencyHistory, err := redis.LatencyHistories(result)
+	require.NoError(t, err)
+
+	require.Len(t, latencyHistory, 1)
+	latencyEvent := latencyHistory[0]
+	// The actual latency might be longer than 1ms
+	require.GreaterOrEqual(t, latencyEvent.ExecutionTime, time.Millisecond)
+}
+*/

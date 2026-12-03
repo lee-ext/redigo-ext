@@ -36,11 +36,7 @@ func zpop(c redis.Conn, key string) (result string, err error) {
 			return "", err
 		}
 
-		reply, err := c.Do("ZRANGE", key, 0, 0)
-		if err != nil {
-			return "", err
-		}
-		members, err := redis.Strings(reply)
+		members, _, err := redis.WrapConn(c).Cmd("ZRANGE", key, 0, 0).QuerySlice[string]()
 		if err != nil {
 			return "", err
 		}

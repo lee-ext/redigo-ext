@@ -16,7 +16,6 @@ package redis
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -28,6 +27,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/gomodule/redigo/legacy"
 )
 
 var (
@@ -356,21 +357,11 @@ func DialURLContext(ctx context.Context, rawurl string, options ...DialOption) (
 	}
 	address := net.JoinHostPort(host, port)
 
-	if u.User != nil {
-		password, isSet := u.User.Password()
-		username := u.User.Username()
-		if isSet {
-			if username != "" {
-				// ACL
-				options = append(options, DialUsername(username), DialPassword(password))
-			} else {
-				// requirepass - user-info username:password with blank username
-				options = append(options, DialPassword(password))
-			}
-		} else if username != "" {
-			// requirepass - redis-cli compatibility which treats as single arg in user-info as a password
-			options = append(options, DialPassword(username))
+	if username, password, ok := legacy.URLCredentials(u.User); ok {
+		if username != "" {
+			options = append(options, DialUsername(username))
 		}
+		options = append(options, DialPassword(password))
 	}
 
 	match := pathDBRegexp.FindStringSubmatch(u.Path)
@@ -521,17 +512,9 @@ func (c *conn) writeArg(arg any, argumentTypeOK bool) (err error) {
 		if argumentTypeOK {
 			return c.writeArg(arg.RedisArg(), false)
 		}
-		// See comment in default clause below.
-		var buf bytes.Buffer
-		fmt.Fprint(&buf, arg)
-		return c.writeBytes(buf.Bytes())
+		return c.writeBytes(legacy.FormatArgument(arg))
 	default:
-		// This default clause is intended to handle builtin numeric types.
-		// The function should return an error for other types, but this is not
-		// done for compatibility with previous versions of the package.
-		var buf bytes.Buffer
-		fmt.Fprint(&buf, arg)
-		return c.writeBytes(buf.Bytes())
+		return c.writeBytes(legacy.FormatArgument(arg))
 	}
 }
 

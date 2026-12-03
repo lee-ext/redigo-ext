@@ -12,9 +12,10 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-// +build go1.7
+package legacy
 
-package redis_test
+/*
+Legacy: the Pub/Sub example previously gated on Go 1.7.
 
 import (
 	"context"
@@ -174,3 +175,9 @@ func ExamplePubSubConn() {
 	// channel: c2, message: world
 	// channel: c1, message: goodbye
 }
+
+// serverAddr wraps DefaultServerAddr() with a more suitable function name for examples.
+func serverAddr() (string, error) {
+	return redis.DefaultServerAddr()
+}
+*/

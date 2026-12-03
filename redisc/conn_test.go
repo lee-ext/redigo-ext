@@ -46,12 +46,12 @@ func testRetryReadOnlyConn(t *testing.T, c *Cluster, masters []string, replicas 
 	conn := c.Get().(*Conn)
 	defer func() { _ = conn.Close() }()
 
-	assert.NoError(t, ReadOnlyConn(conn), "ReadOnly")
+	assert.NoError(t, conn.ReadOnly(), "ReadOnly")
 	rc, _ := RetryConn(conn, 4, time.Second)
 
 	// keys "a" and "b" are not in the same slot - bind to "a" and
 	// then ask for "b" to force a redirect.
-	assert.NoError(t, BindConn(conn, "a"), "Bind")
+	assert.NoError(t, conn.Bind("a"), "Bind")
 	addr1 := assertBoundTo(t, conn, replicas)
 
 	if _, err := rc.Do("GET", "b"); assert.NoError(t, err, "GET b") {
@@ -91,8 +91,8 @@ func testReadOnlyWithRandomConn(t *testing.T, c *Cluster, replicas []string) {
 	conn := c.Get().(*Conn)
 	defer func() { _ = conn.Close() }()
 
-	assert.NoError(t, ReadOnlyConn(conn), "ReadOnlyConn")
-	assert.NoError(t, BindConn(conn), "BindConn")
+	assert.NoError(t, conn.ReadOnly(), "ReadOnly")
+	assert.NoError(t, conn.Bind(), "Bind")
 
 	// it should now be bound to a random replica
 	assertBoundTo(t, conn, replicas)
@@ -107,7 +107,7 @@ func testReadWriteFromReplica(t *testing.T, c *Cluster, replicas []string) {
 
 	conn2 := c.Get().(*Conn)
 	defer func() { _ = conn2.Close() }()
-	_ = ReadOnlyConn(conn2)
+	_ = conn2.ReadOnly()
 
 	// can read the key from the replica (may take a moment to replicate,
 	// so retry a few times)
@@ -215,9 +215,9 @@ func testConnReadOnlyNoReplica(t *testing.T, ports []string) {
 	assert.NoError(t, err, "SET")
 	reply, err := cc.Do("GET", "b")
 	require.NoError(t, err, "GET")
-	v, err := redis.Int(reply)
+	v, err := redis.Int64(reply)
 	if assert.NoError(t, err, "GET") {
-		assert.Equal(t, 1, v, "expected result")
+		assert.Equal(t, int64(1), v, "expected result")
 	}
 
 	conn2 := c.Get()
@@ -235,21 +235,21 @@ func testConnBind(t *testing.T, ports []string) {
 	defer func() { _ = c.Close() }()
 	require.NoError(t, c.Refresh(), "Refresh")
 
-	conn := c.Get()
+	conn := c.Get().(*Conn)
 	defer func() { _ = conn.Close() }()
 
-	if err := BindConn(conn, "A", "B"); assert.Error(t, err, "Bind with different keys") {
+	if err := conn.Bind("A", "B"); assert.Error(t, err, "Bind with different keys") {
 		assert.Contains(t, err.Error(), "keys do not belong to the same slot", "expected message")
 	}
-	assert.NoError(t, BindConn(conn, "A"), "Bind")
-	if err := BindConn(conn, "B"); assert.Error(t, err, "Bind after Bind") {
+	assert.NoError(t, conn.Bind("A"), "Bind")
+	if err := conn.Bind("B"); assert.Error(t, err, "Bind after Bind") {
 		assert.Contains(t, err.Error(), "connection already bound", "expected message")
 	}
 
-	conn2 := c.Get()
+	conn2 := c.Get().(*Conn)
 	defer func() { _ = conn2.Close() }()
 
-	assert.NoError(t, BindConn(conn2), "Bind without key")
+	assert.NoError(t, conn2.Bind(), "Bind without key")
 }
 
 func testConnBlankDo(t *testing.T, ports []string) {
@@ -268,7 +268,7 @@ func testConnBlankDo(t *testing.T, ports []string) {
 	assert.NoError(t, err)
 	assert.Nil(t, cconn.rc)
 
-	err = BindConn(conn, "A")
+	err = cconn.Bind("A")
 	assert.NoError(t, err, "Bind")
 	assert.NotNil(t, cconn.rc)
 }

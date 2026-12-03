@@ -456,15 +456,15 @@ func TestClusterNoNode(t *testing.T) {
 	c := &Cluster{}
 	defer func() { _ = c.Close() }()
 
-	conn := c.Get()
+	conn := c.Get().(*Conn)
 	_, err := conn.Do("A")
 	if assert.Error(t, err, "Do") {
 		assert.Contains(t, err.Error(), "failed to get a connection", "expected message")
 	}
-	if err := BindConn(conn); assert.Error(t, err, "Bind without key") {
+	if err := conn.Bind(); assert.Error(t, err, "Bind without key") {
 		assert.Contains(t, err.Error(), "failed to get a connection", "expected message")
 	}
-	if err := BindConn(conn, "A"); assert.Error(t, err, "Bind with key") {
+	if err := conn.Bind("A"); assert.Error(t, err, "Bind with key") {
 		assert.Contains(t, err.Error(), "failed to get a connection", "expected message")
 	}
 }
@@ -514,9 +514,9 @@ func testClusterClose(t *testing.T, ports []string) {
 	connUnbound := c.Get()
 	defer func() { _ = connUnbound.Close() }()
 
-	connBound := c.Get()
+	connBound := c.Get().(*Conn)
 	defer func() { _ = connBound.Close() }()
-	_ = BindConn(connBound, "b")
+	_ = connBound.Bind("b")
 
 	connRetry := c.Get()
 	defer func() { _ = connRetry.Close() }()
@@ -923,9 +923,9 @@ func TestCommands(t *testing.T) {
 func runTransactionsCommands(t *testing.T, c *Cluster, wg *sync.WaitGroup) {
 	defer wg.Done()
 
-	conn := c.Get()
+	conn := c.Get().(*Conn)
 	defer func() { _ = conn.Close() }()
-	require.NoError(t, BindConn(conn, "tr{a}1", "tr{a}2"), "Bind")
+	require.NoError(t, conn.Bind("tr{a}1", "tr{a}2"), "Bind")
 
 	_, err := conn.Do("WATCH", "tr{a}1")
 	assert.NoError(t, err, "WATCH")
@@ -940,8 +940,10 @@ func runTransactionsCommands(t *testing.T, c *Cluster, wg *sync.WaitGroup) {
 
 	reply, err := conn.Do("MGET", "tr{a}1", "tr{a}2")
 	require.NoError(t, err, "MGET")
-	v, err := redis.Strings(reply)
-	assert.NoError(t, err, "MGET")
+	values, err := redis.Values(reply)
+	require.NoError(t, err, "MGET")
+	var v []string
+	require.NoError(t, redis.ScanSlice(values, &v), "MGET")
 	if assert.Equal(t, 2, len(v), "Number of MGET results") {
 		assert.Equal(t, "a", v[0], "MGET[0]")
 		assert.Equal(t, "b", v[1], "MGET[1]")
@@ -996,9 +998,9 @@ func runScriptCommands(t *testing.T, c *Cluster, wg *sync.WaitGroup) {
 		return 1
 	`)
 
-	conn := c.Get()
+	conn := c.Get().(*Conn)
 	defer func() { _ = conn.Close() }()
-	require.NoError(t, BindConn(conn, "scr{a}1", "src{a}2"), "Bind")
+	require.NoError(t, conn.Bind("scr{a}1", "src{a}2"), "Bind")
 
 	// script.Do, send the whole script
 	v, err := script.Do(conn, "scr{a}1", "scr{a}2", "x", "y")

@@ -2,6 +2,7 @@ package redisc
 
 import (
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/gomodule/redigo/redis"
@@ -34,10 +35,6 @@ type retryConn struct {
 }
 
 func (rc *retryConn) Do(cmd string, args ...any) (any, error) {
-	return rc.do(cmd, args...)
-}
-
-func (rc *retryConn) do(cmd string, args ...any) (any, error) {
 	var att int
 	var asking bool
 
@@ -79,7 +76,7 @@ func (rc *retryConn) do(cmd string, args ...any) (any, error) {
 			cluster.mu.Lock()
 			slotMappings := cluster.mapping[re.NewSlot]
 			cluster.mu.Unlock()
-			if isIn(slotMappings, connAddr) {
+			if slices.Contains(slotMappings, connAddr) {
 				readOnly = false
 			}
 		}
@@ -145,13 +142,4 @@ func (rc *retryConn) Receive() (any, error) {
 
 func (rc *retryConn) Flush() error {
 	return errors.New("redisc: unsupported call to Flush")
-}
-
-func isIn(list []string, v string) bool {
-	for _, vv := range list {
-		if v == vv {
-			return true
-		}
-	}
-	return false
 }

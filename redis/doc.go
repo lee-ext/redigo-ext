@@ -142,7 +142,7 @@
 //
 // Reply Helpers
 //
-// The Bool, Int, Bytes, String, Strings and Values functions convert a reply
+// The Bool, Int64, Bytes, String and Values functions convert a reply
 // to a value of a specific type. Check the error from Do or Receive before
 // converting the reply.
 //

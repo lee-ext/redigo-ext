@@ -34,9 +34,6 @@ var _ redis.ConnWithTimeout = (*Conn)(nil)
 //	    // handle error
 //	  }
 //	}
-//
-// Alternatively, the package-level BindConn or ReadOnlyConn helper functions
-// may be used.
 type Conn struct {
 	cluster   *Cluster // immutable
 	forceDial bool     // immutable
@@ -137,25 +134,13 @@ func (c *Conn) bind(slot int) (rc redis.Conn, ok bool, err error) {
 	return rc, ok, err
 }
 
-func cmdSlot(_ string, args []any) int {
+func cmdSlot(args []any) int {
 	slot := -1
 	if len(args) > 0 {
 		key := fmt.Sprintf("%s", args[0])
 		slot = Slot(key)
 	}
 	return slot
-}
-
-// BindConn is a convenience function that checks if c implements a Bind method
-// with the right signature such as the one for a *Conn, and calls that method.
-// If c doesn't implement that method, it returns an error.
-func BindConn(c redis.Conn, keys ...string) error {
-	if cc, ok := c.(interface {
-		Bind(...string) error
-	}); ok {
-		return cc.Bind(keys...)
-	}
-	return errors.New("redisc: no Bind method")
 }
 
 // Bind binds the connection to the cluster node corresponding to the slot of
@@ -182,18 +167,6 @@ func (c *Conn) Bind(keys ...string) error {
 		return errors.New("redisc: connection already bound to a node")
 	}
 	return nil
-}
-
-// ReadOnlyConn is a convenience function that checks if c implements a
-// ReadOnly method with the right signature such as the one for a *Conn, and
-// calls that method. If c doesn't implement that method, it returns an error.
-func ReadOnlyConn(c redis.Conn) error {
-	if cc, ok := c.(interface {
-		ReadOnly() error
-	}); ok {
-		return cc.ReadOnly()
-	}
-	return errors.New("redisc: no ReadOnly method")
 }
 
 // ReadOnly marks the connection as read-only, meaning that when it is bound to
@@ -249,7 +222,7 @@ func (c *Conn) DoWithTimeout(timeout time.Duration, cmd string, args ...any) (v 
 		}
 	}
 
-	rc, _, err := c.bind(cmdSlot(cmd, args))
+	rc, _, err := c.bind(cmdSlot(args))
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +246,7 @@ func (c *Conn) DoWithTimeout(timeout time.Duration, cmd string, args ...any) (v 
 // not yet bound to a cluster node, it will be after this call, based on the
 // rules documented in the Conn type.
 func (c *Conn) Send(cmd string, args ...any) error {
-	rc, _, err := c.bind(cmdSlot(cmd, args))
+	rc, _, err := c.bind(cmdSlot(args))
 	if err != nil {
 		return err
 	}

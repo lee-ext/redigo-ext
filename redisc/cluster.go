@@ -520,10 +520,7 @@ func (c *Cluster) Close() error {
 	if err == nil {
 		c.err = errors.New("redisc: closed")
 		for _, p := range c.pools {
-			if e := p.Close(); e != nil && err == nil {
-				// note that Pool.Close always returns nil.
-				err = e
-			}
+			_ = p.Close()
 		}
 		// keep c.pools around so that Stats can still be called after Close
 	}

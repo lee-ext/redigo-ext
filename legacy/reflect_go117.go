@@ -1,7 +1,7 @@
-//go:build !go1.18
-// +build !go1.18
+package legacy
 
-package redis
+/*
+Legacy: fallback for Go versions before reflect.Value.FieldByIndexErr.
 
 import (
 	"errors"
@@ -32,3 +32,4 @@ func fieldByIndexErr(v reflect.Value, index []int) (reflect.Value, error) {
 
 	return v, nil
 }
+*/

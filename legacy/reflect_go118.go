@@ -1,7 +1,7 @@
-//go:build go1.18
-// +build go1.18
+package legacy
 
-package redis
+/*
+Legacy: the Go 1.18 wrapper is superseded by a direct call in flattenStruct.
 
 import (
 	"reflect"
@@ -14,3 +14,4 @@ import (
 func fieldByIndexErr(v reflect.Value, index []int) (reflect.Value, error) {
 	return v.FieldByIndexErr(index)
 }
+*/

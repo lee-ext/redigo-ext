@@ -601,12 +601,19 @@ func decodeStreamMsg(reply any) (StreamMsg, error) {
 	if err != nil {
 		return StreamMsg{}, fmt.Errorf("redigo: stream message ID: %w", err)
 	}
-	data, err := ByteSlices(values[1])
+	fields, err := Values(values[1])
 	if err != nil {
 		return StreamMsg{}, fmt.Errorf("redigo: stream message data: %w", err)
 	}
-	if len(data)%2 != 0 {
-		return StreamMsg{}, fmt.Errorf("redigo: expected an even number of message data fields, got %d", len(data))
+	data := make([][]byte, len(fields))
+	for i, field := range fields {
+		data[i], err = Bytes(field)
+		if err != nil && err != ErrNil {
+			return StreamMsg{}, fmt.Errorf("redigo: stream message data field %d: %w", i, err)
+		}
+	}
+	if len(fields)%2 != 0 {
+		return StreamMsg{}, fmt.Errorf("redigo: expected an even number of message data fields, got %d", len(fields))
 	}
 	return StreamMsg{ID: id, Data: data}, nil
 }

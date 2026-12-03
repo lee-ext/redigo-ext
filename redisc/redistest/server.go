@@ -138,29 +138,6 @@ func StartCluster(t testing.TB, w io.Writer) (func(), []string) {
 	}, ports
 }
 
-//nolint:unused
-func printClusterNodes(t testing.TB, port string) {
-	conn, err := redis.Dial("tcp", ":"+port)
-	require.NoError(t, err, "Dial to cluster node")
-	defer func() { _ = conn.Close() }()
-
-	res, err := conn.Do("CLUSTER", "NODES")
-	require.NoError(t, err, "CLUSTER NODES")
-	fmt.Println(string(res.([]byte)))
-}
-
-//nolint:unused
-func printClusterSlots(t testing.TB, port string) {
-	conn, err := redis.Dial("tcp", ":"+port)
-	require.NoError(t, err, "Dial to cluster node")
-	defer func() { _ = conn.Close() }()
-
-	cmd := exec.Command("redis-cli", "-p", port, "CLUSTER", "SLOTS")
-	b, err := cmd.CombinedOutput()
-	require.NoError(t, err, "CLUSTER SLOTS via redis-cli")
-	fmt.Println(string(b))
-}
-
 func joinCluster(t testing.TB, nodePort, clusterPort string) {
 	conn, err := redis.Dial("tcp", ":"+nodePort)
 	require.NoError(t, err, "Dial to node")
@@ -352,21 +329,4 @@ func getFreePort(t testing.TB) string {
 	_, p, err := net.SplitHostPort(l.Addr().String())
 	require.NoError(t, err, "parse host and port")
 	return p
-}
-
-// NewPool creates a redis pool to return connections on the specified
-// addr.
-func NewPool(_ testing.TB, addr string) *redis.Pool {
-	return &redis.Pool{
-		MaxIdle:     2,
-		MaxActive:   10,
-		IdleTimeout: time.Minute,
-		Dial: func() (redis.Conn, error) {
-			return redis.Dial("tcp", addr)
-		},
-		TestOnBorrow: func(c redis.Conn, t time.Time) error {
-			_, err := c.Do("PING")
-			return err
-		},
-	}
 }

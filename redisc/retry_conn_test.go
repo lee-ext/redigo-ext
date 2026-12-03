@@ -322,21 +322,21 @@ func testRetryConnTriggerRefreshes(t *testing.T, ports []string) {
 
 	reply, err := conn.Do("GET", "a")
 	require.NoError(t, err, "GET a")
-	v, err := redis.Int(reply)
+	v, err := redis.Int64(reply)
 	if assert.NoError(t, err, "GET a") {
-		assert.Equal(t, 2, v)
+		assert.Equal(t, int64(2), v)
 	}
 	reply, err = conn.Do("GET", "b")
 	require.NoError(t, err, "GET b")
-	v, err = redis.Int(reply)
+	v, err = redis.Int64(reply)
 	if assert.NoError(t, err, "GET b") {
-		assert.Equal(t, 3, v)
+		assert.Equal(t, int64(3), v)
 	}
 	reply, err = conn.Do("GET", "abc")
 	require.NoError(t, err, "GET abc")
-	v, err = redis.Int(reply)
+	v, err = redis.Int64(reply)
 	if assert.NoError(t, err, "GET abc") {
-		assert.Equal(t, 4, v)
+		assert.Equal(t, int64(4), v)
 	}
 	// return the conn to the pool
 	assert.NoError(t, conn.Close(), "Close conn")

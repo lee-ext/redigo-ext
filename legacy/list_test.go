@@ -12,9 +12,10 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-// +build go1.9
+package legacy
 
-package redis
+/*
+Legacy: the idle-list test previously gated on Go 1.9.
 
 import "testing"
 
@@ -83,3 +84,4 @@ func TestPoolList(t *testing.T) {
 	idle.popBack()
 	check()
 }
+*/

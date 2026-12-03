@@ -167,7 +167,6 @@ func TestDataTypes(t *testing.T) {
 		).QueryT3Slice[string, float64, redigox.GeoPos]()
 		require.NoError(t, err)
 		require.Len(t, results, 2)
-
 		want := []struct {
 			member     string
 			distanceKM float64

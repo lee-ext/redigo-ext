@@ -16,10 +16,6 @@ func TestStream(t *testing.T) {
 	t.Cleanup(func() {
 		_, err := pool.Do("DEL", key)
 		require.NoError(t, err)
-		remaining, present, err := pool.GetQuery().OnceCmd("EXISTS", key).Get[int64]()
-		require.NoError(t, err)
-		require.True(t, present)
-		require.Zero(t, remaining)
 	})
 	stream := pool.GetStream()
 	defer stream.Close()

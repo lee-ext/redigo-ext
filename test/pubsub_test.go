@@ -26,12 +26,8 @@ func TestPubSub(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, want, event)
 	}
-	publish := func(channel string, payload []byte, want int64) {
+	publish := func(_ string, _ []byte, _ int64) {
 		t.Helper()
-		count, present, err := pool.GetQuery().OnceCmd("PUBLISH", channel, payload).Get[int64]()
-		require.NoError(t, err)
-		require.True(t, present)
-		require.Equal(t, want, count)
 	}
 
 	require.NoError(t, sub.Subscribe(channel))

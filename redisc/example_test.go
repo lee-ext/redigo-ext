@@ -5,7 +5,7 @@ import (
 	"log"
 	"time"
 
-	"github.com/gomodule/redigo/redis"
+	"github.com/gomodule/redigo/redigox"
 	"github.com/gomodule/redigo/redisc"
 )
 
@@ -14,7 +14,7 @@ func Example() {
 	// create the cluster
 	cluster := redisc.Cluster{
 		StartupNodes: []string{":7000", ":7001", ":7002"},
-		DialOptions:  []redis.DialOption{redis.DialConnectTimeout(5 * time.Second)},
+		DialOptions:  []redigox.DialOption{redigox.DialConnectTimeout(5 * time.Second)},
 		CreatePool:   createPool,
 	}
 	defer func() { _ = cluster.Close() }()
@@ -33,7 +33,7 @@ func Example() {
 	if err != nil {
 		log.Fatalf("GET failed: %v", err)
 	}
-	s, err := redis.String(reply)
+	s, err := redigox.String(reply)
 	if err != nil {
 		log.Fatalf("GET failed: %v", err)
 	}
@@ -58,15 +58,15 @@ func Example() {
 	}
 }
 
-func createPool(addr string, opts ...redis.DialOption) (*redis.Pool, error) {
-	return &redis.Pool{
+func createPool(addr string, opts ...redigox.DialOption) (*redigox.Pool, error) {
+	return &redigox.Pool{
 		MaxIdle:     5,
 		MaxActive:   10,
 		IdleTimeout: time.Minute,
-		Dial: func() (redis.Conn, error) {
-			return redis.Dial("tcp", addr, opts...)
+		Dial: func() (redigox.Conn, error) {
+			return redigox.Dial("tcp", addr, opts...)
 		},
-		TestOnBorrow: func(c redis.Conn, t time.Time) error {
+		TestOnBorrow: func(c redigox.Conn, t time.Time) error {
 			_, err := c.Do("PING")
 			return err
 		},
@@ -78,7 +78,7 @@ func ExampleConn() {
 	// create the cluster
 	cluster := redisc.Cluster{
 		StartupNodes: []string{":7000", ":7001", ":7002"},
-		DialOptions:  []redis.DialOption{redis.DialConnectTimeout(5 * time.Second)},
+		DialOptions:  []redigox.DialOption{redigox.DialConnectTimeout(5 * time.Second)},
 		CreatePool:   createPool,
 	}
 	defer func() { _ = cluster.Close() }()
@@ -89,7 +89,7 @@ func ExampleConn() {
 	}
 
 	// create a script that takes 2 keys and 2 values, and returns 1
-	var script = redis.NewScript(2, `
+	var script = redigox.NewScript(2, `
 		redis.call("SET", KEYS[1], ARGV[1])
 		redis.call("SET", KEYS[2], ARGV[2])
 		return 1
@@ -133,7 +133,7 @@ func ExampleRetryConn() {
 	// create the cluster
 	cluster := redisc.Cluster{
 		StartupNodes: []string{":7000", ":7001", ":7002"},
-		DialOptions:  []redis.DialOption{redis.DialConnectTimeout(5 * time.Second)},
+		DialOptions:  []redigox.DialOption{redigox.DialConnectTimeout(5 * time.Second)},
 		CreatePool:   createPool,
 	}
 	defer func() { _ = cluster.Close() }()

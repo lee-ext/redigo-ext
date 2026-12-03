@@ -12,14 +12,14 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-package redis_test
+package redigox_test
 
 import (
 	"fmt"
 	"reflect"
 	"testing"
 
-	"github.com/gomodule/redigo/redis"
+	"github.com/gomodule/redigo/redigox"
 	"github.com/stretchr/testify/require"
 )
 
@@ -39,23 +39,23 @@ var replyTests = []struct {
 }{
 	{
 		"values([v1, v2])",
-		ve(redis.Values([]any{[]byte("v1"), []byte("v2")})),
+		ve(redigox.Values([]any{[]byte("v1"), []byte("v2")})),
 		ve([]any{[]byte("v1"), []byte("v2")}, nil),
 	},
 	{
 		"values(nil)",
-		ve(redis.Values(nil)),
-		ve([]any(nil), redis.ErrNil),
+		ve(redigox.Values(nil)),
+		ve([]any(nil), redigox.ErrNil),
 	},
 	{
 		"float64(1.0)",
-		ve(redis.Float64([]byte("1.0"))),
+		ve(redigox.Float64([]byte("1.0"))),
 		ve(float64(1.0), nil),
 	},
 	{
 		"float64(nil)",
-		ve(redis.Float64(nil)),
-		ve(float64(0.0), redis.ErrNil),
+		ve(redigox.Float64(nil)),
+		ve(float64(0.0), redigox.ErrNil),
 	},
 }
 
@@ -74,21 +74,21 @@ func TestReply(t *testing.T) {
 func TestStreamMessageBytes(t *testing.T) {
 	fields := []any{"field", []byte("value"), []byte("missing"), nil}
 	reply := []any{"stream", []any{[]any{"1-0", fields}}}
-	stream, err := redis.Stream(reply)
+	stream, err := redigox.Stream(reply)
 	require.NoError(t, err)
-	require.Equal(t, []redis.StreamMsg{{
+	require.Equal(t, []redigox.StreamMsg{{
 		ID:   "1-0",
 		Data: [][]byte{[]byte("field"), []byte("value"), []byte("missing"), nil},
 	}}, stream.Messages)
 
 	fields[1] = int64(1)
-	_, err = redis.Stream(reply)
+	_, err = redigox.Stream(reply)
 	require.ErrorContains(t, err, "stream message data field 1")
 }
 
 // dial wraps DialDefaultServer() with a more suitable function name for examples.
-func dial() (redis.Conn, error) {
-	return redis.DialDefaultServer()
+func dial() (redigox.Conn, error) {
+	return redigox.DialDefaultServer()
 }
 
 func ExampleBool() {
@@ -108,7 +108,7 @@ func ExampleBool() {
 		fmt.Println(err)
 		return
 	}
-	exists, err := redis.Bool(reply)
+	exists, err := redigox.Bool(reply)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -137,7 +137,7 @@ func ExampleInt64() {
 		fmt.Println(err)
 		return
 	}
-	n, err := redis.Int64(reply)
+	n, err := redigox.Int64(reply)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -148,7 +148,7 @@ func ExampleInt64() {
 		fmt.Println(err)
 		return
 	}
-	n, err = redis.Int64(reply)
+	n, err = redigox.Int64(reply)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -172,7 +172,7 @@ func ExampleCommand_QuerySlice() {
 		fmt.Println(err)
 		return
 	}
-	ints, _, err := redis.WrapConn(c).Cmd("SMEMBERS", "set_with_integers").QuerySlice[int64]()
+	ints, _, err := redigox.WrapConn(c).Cmd("SMEMBERS", "set_with_integers").QuerySlice[int64]()
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -200,7 +200,7 @@ func ExampleString() {
 		fmt.Println(err)
 		return
 	}
-	s, err := redis.String(reply)
+	s, err := redigox.String(reply)
 	if err != nil {
 		fmt.Println(err)
 		return

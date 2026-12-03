@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/redis"
+	"github.com/gomodule/redigo/redigox"
 	"github.com/stretchr/testify/require"
 )
 
-// TestValkeyDataTypes runs against the local Docker Valkey instance.
-func TestValkeyDataTypes(t *testing.T) {
+// TestDataTypes runs against a local Redis or Valkey instance.
+func TestDataTypes(t *testing.T) {
 	const addr = "127.0.0.1:6379"
 	username := os.Getenv("REDIGOX_TEST_USERNAME")
 	password := os.Getenv("REDIGOX_TEST_PASSWORD")
@@ -20,19 +20,19 @@ func TestValkeyDataTypes(t *testing.T) {
 	}
 	require.NotEmpty(t, username, "REDIGOX_TEST_USERNAME")
 	require.NotEmpty(t, password, "REDIGOX_TEST_PASSWORD")
-	dial := func() (redis.Conn, error) {
-		return redis.Dial("tcp", addr,
-			redis.DialUsername(username),
-			redis.DialPassword(password),
-			redis.DialConnectTimeout(3*time.Second),
-			redis.DialReadTimeout(3*time.Second),
-			redis.DialWriteTimeout(3*time.Second),
+	dial := func() (redigox.Conn, error) {
+		return redigox.Dial("tcp", addr,
+			redigox.DialUsername(username),
+			redigox.DialPassword(password),
+			redigox.DialConnectTimeout(3*time.Second),
+			redigox.DialReadTimeout(3*time.Second),
+			redigox.DialWriteTimeout(3*time.Second),
 		)
 	}
 	raw, err := dial()
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, raw.Close()) })
-	conn := redis.WrapConn(raw)
+	conn := redigox.WrapConn(raw)
 
 	prefix := "redigo:test:" + rand.Text() + ":"
 	keys := make([]any, 0, 7)
@@ -46,7 +46,7 @@ func TestValkeyDataTypes(t *testing.T) {
 
 		_, err = cleanup.Do("DEL", keys...)
 		require.NoError(t, err)
-		remaining, present, err := redis.WrapConn(cleanup).Cmd("EXISTS", keys...).Query[int64]()
+		remaining, present, err := redigox.WrapConn(cleanup).Cmd("EXISTS", keys...).Query[int64]()
 		require.NoError(t, err)
 		require.True(t, present)
 		require.Zero(t, remaining)
@@ -154,7 +154,7 @@ func TestValkeyDataTypes(t *testing.T) {
 		)
 		require.NoError(t, err)
 
-		positions, present, err := conn.Cmd("GEOPOS", key, "Palermo", "missing").QuerySlice[redis.GeoPos]()
+		positions, present, err := conn.Cmd("GEOPOS", key, "Palermo", "missing").QuerySlice[redigox.GeoPos]()
 		require.NoError(t, err)
 		require.Len(t, positions, 2)
 		require.Equal(t, []bool{true, false}, present)
@@ -164,7 +164,7 @@ func TestValkeyDataTypes(t *testing.T) {
 
 		results, err := conn.Cmd("GEOSEARCH", key, "FROMMEMBER", "Palermo",
 			"BYRADIUS", 200, "km", "ASC", "WITHDIST", "WITHCOORD",
-		).QueryT3Slice[string, float64, redis.GeoPos]()
+		).QueryT3Slice[string, float64, redigox.GeoPos]()
 		require.NoError(t, err)
 		require.Len(t, results, 2)
 

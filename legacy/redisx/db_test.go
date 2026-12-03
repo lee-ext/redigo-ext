@@ -19,11 +19,11 @@ import (
 	"errors"
 	"time"
 
-	"github.com/gomodule/redigo/redis"
+	"github.com/gomodule/redigo/redigox"
 )
 
 type testConn struct {
-	redis.Conn
+	redigox.Conn
 }
 
 func (t testConn) Close() error {
@@ -41,10 +41,10 @@ func (t testConn) Close() error {
 // Dial dials the local Redis server and selects database 9. To prevent
 // stomping on real data, DialTestDB fails if database 9 contains data. The
 // returned connection flushes database 9 on close.
-func DialTest() (redis.Conn, error) {
-	c, err := redis.Dial("tcp", ":6379",
-		redis.DialReadTimeout(time.Second),
-		redis.DialWriteTimeout(time.Second),
+func DialTest() (redigox.Conn, error) {
+	c, err := redigox.Dial("tcp", ":6379",
+		redigox.DialReadTimeout(time.Second),
+		redigox.DialWriteTimeout(time.Second),
 	)
 	if err != nil {
 		return nil, err
@@ -61,7 +61,7 @@ func DialTest() (redis.Conn, error) {
 		c.Close()
 		return nil, err
 	}
-	n, err := redis.Int64(reply)
+	n, err := redigox.Int64(reply)
 	if err != nil {
 		c.Close()
 		return nil, err

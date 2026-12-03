@@ -12,7 +12,7 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-package redis_test
+package redigox_test
 
 import (
 	"context"
@@ -24,7 +24,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/redis"
+	"github.com/gomodule/redigo/redigox"
 	"github.com/stretchr/testify/require"
 )
 
@@ -35,7 +35,7 @@ const (
 type poolTestConn struct {
 	d   *poolDialer
 	err error
-	redis.Conn
+	redigox.Conn
 }
 
 func (c *poolTestConn) Close() error {
@@ -52,7 +52,7 @@ func (c *poolTestConn) Do(command string, args ...any) (any, error) {
 }
 
 func (c *poolTestConn) DoContext(ctx context.Context, command string, args ...any) (any, error) {
-	cwc, ok := c.Conn.(redis.ConnWithContext)
+	cwc, ok := c.Conn.(redigox.ConnWithContext)
 	if !ok {
 		return nil, errors.New("redis: connection does not support ConnWithContext")
 	}
@@ -83,7 +83,7 @@ func (c *poolTestConn) Send(command string, args ...any) error {
 }
 
 func (c *poolTestConn) ReceiveContext(ctx context.Context) (reply any, err error) {
-	cwc, ok := c.Conn.(redis.ConnWithContext)
+	cwc, ok := c.Conn.(redigox.ConnWithContext)
 	if !ok {
 		return nil, errors.New("redis: connection does not support ConnWithContext")
 	}
@@ -99,11 +99,11 @@ type poolDialer struct {
 	dialErr  error
 }
 
-func (d *poolDialer) dial() (redis.Conn, error) {
+func (d *poolDialer) dial() (redigox.Conn, error) {
 	return d.dialContext(context.Background())
 }
 
-func (d *poolDialer) dialContext(ctx context.Context) (redis.Conn, error) {
+func (d *poolDialer) dialContext(ctx context.Context) (redigox.Conn, error) {
 	d.mu.Lock()
 	d.dialed += 1
 	dialErr := d.dialErr
@@ -111,7 +111,7 @@ func (d *poolDialer) dialContext(ctx context.Context) (redis.Conn, error) {
 	if dialErr != nil {
 		return nil, d.dialErr
 	}
-	c, err := redis.DialDefaultServerContext(ctx)
+	c, err := redigox.DialDefaultServerContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -121,12 +121,12 @@ func (d *poolDialer) dialContext(ctx context.Context) (redis.Conn, error) {
 	return &poolTestConn{d: d, Conn: c}, nil
 }
 
-func (d *poolDialer) check(message string, p *redis.Pool, dialed, open, inuse int) {
+func (d *poolDialer) check(message string, p *redigox.Pool, dialed, open, inuse int) {
 	d.t.Helper()
 	d.checkAll(message, p, dialed, open, inuse, 0, 0)
 }
 
-func (d *poolDialer) checkAll(message string, p *redis.Pool, dialed, open, inuse int, waitCountMax int64, waitDurationMax time.Duration) {
+func (d *poolDialer) checkAll(message string, p *redigox.Pool, dialed, open, inuse int, waitCountMax int64, waitDurationMax time.Duration) {
 	d.t.Helper()
 
 	d.mu.Lock()
@@ -166,7 +166,7 @@ func (d *poolDialer) checkAll(message string, p *redis.Pool, dialed, open, inuse
 
 func TestPoolReuse(t *testing.T) {
 	d := poolDialer{t: t}
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxIdle: 2,
 		Dial:    d.dial,
 	}
@@ -189,7 +189,7 @@ func TestPoolReuse(t *testing.T) {
 
 func TestPoolMaxIdle(t *testing.T) {
 	d := poolDialer{t: t}
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxIdle: 2,
 		Dial:    d.dial,
 	}
@@ -216,7 +216,7 @@ func TestPoolMaxIdle(t *testing.T) {
 
 func TestPoolError(t *testing.T) {
 	d := poolDialer{t: t}
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxIdle: 2,
 		Dial:    d.dial,
 	}
@@ -240,7 +240,7 @@ func TestPoolError(t *testing.T) {
 
 func TestPoolClose(t *testing.T) {
 	d := poolDialer{t: t}
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxIdle: 2,
 		Dial:    d.dial,
 	}
@@ -284,7 +284,7 @@ func TestPoolClose(t *testing.T) {
 
 func TestPoolClosedConn(t *testing.T) {
 	d := poolDialer{t: t}
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxIdle:     2,
 		IdleTimeout: 300 * time.Second,
 		Dial:        d.dial,
@@ -314,7 +314,7 @@ func TestPoolClosedConn(t *testing.T) {
 
 func TestPoolIdleTimeout(t *testing.T) {
 	d := poolDialer{t: t}
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxIdle:     2,
 		IdleTimeout: 300 * time.Second,
 		Dial:        d.dial,
@@ -322,8 +322,8 @@ func TestPoolIdleTimeout(t *testing.T) {
 	defer p.Close()
 
 	now := time.Now()
-	redis.SetNowFunc(func() time.Time { return now })
-	defer redis.SetNowFunc(time.Now)
+	redigox.SetNowFunc(func() time.Time { return now })
+	defer redigox.SetNowFunc(time.Now)
 
 	c := p.Get()
 	_, err := c.Do("PING")
@@ -344,7 +344,7 @@ func TestPoolIdleTimeout(t *testing.T) {
 
 func TestPoolMaxLifetime(t *testing.T) {
 	d := poolDialer{t: t}
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxIdle:         2,
 		MaxConnLifetime: 300 * time.Second,
 		Dial:            d.dial,
@@ -352,8 +352,8 @@ func TestPoolMaxLifetime(t *testing.T) {
 	defer p.Close()
 
 	now := time.Now()
-	redis.SetNowFunc(func() time.Time { return now })
-	defer redis.SetNowFunc(time.Now)
+	redigox.SetNowFunc(func() time.Time { return now })
+	defer redigox.SetNowFunc(time.Now)
 
 	c := p.Get()
 	_, err := c.Do("PING")
@@ -373,8 +373,8 @@ func TestPoolMaxLifetime(t *testing.T) {
 }
 
 func TestPoolConcurrenSendReceive(t *testing.T) {
-	p := &redis.Pool{
-		Dial: func() (redis.Conn, error) { return redis.DialDefaultServer() },
+	p := &redigox.Pool{
+		Dial: func() (redigox.Conn, error) { return redigox.DialDefaultServer() },
 	}
 	defer p.Close()
 
@@ -398,7 +398,7 @@ func TestPoolConcurrenSendReceive(t *testing.T) {
 }
 
 func TestPoolBorrowCheck(t *testing.T) {
-	pingN := func(ctx context.Context, p *redis.Pool, n int) {
+	pingN := func(ctx context.Context, p *redigox.Pool, n int) {
 		for i := 0; i < n; i++ {
 			func() {
 				c, err := p.GetContext(ctx)
@@ -406,7 +406,7 @@ func TestPoolBorrowCheck(t *testing.T) {
 				defer func() {
 					require.NoError(t, c.Close())
 				}()
-				_, err = redis.DoContext(c, ctx, "PING")
+				_, err = redigox.DoContext(c, ctx, "PING")
 				require.NoError(t, err)
 			}()
 		}
@@ -426,10 +426,10 @@ func TestPoolBorrowCheck(t *testing.T) {
 
 	t.Run("TestOnBorrow-error", func(t *testing.T) {
 		d := poolDialer{t: t}
-		p := &redis.Pool{
+		p := &redigox.Pool{
 			MaxIdle:      2,
 			DialContext:  d.dialContext,
-			TestOnBorrow: func(redis.Conn, time.Time) error { return redis.Error("BLAH") },
+			TestOnBorrow: func(redigox.Conn, time.Time) error { return redigox.Error("BLAH") },
 		}
 		defer p.Close()
 		pingN(context.Background(), p, 10)
@@ -440,10 +440,10 @@ func TestPoolBorrowCheck(t *testing.T) {
 		d := poolDialer{t: t}
 		var borrowErrs []error
 		var lastUsedTimes []time.Time
-		p := &redis.Pool{
+		p := &redigox.Pool{
 			MaxIdle:     2,
 			DialContext: d.dialContext,
-			TestOnBorrow: func(c redis.Conn, lastUsed time.Time) error {
+			TestOnBorrow: func(c redigox.Conn, lastUsed time.Time) error {
 				lastUsedTimes = append(lastUsedTimes, lastUsed)
 				_, err := c.Do("PING")
 				if err != nil {
@@ -465,10 +465,10 @@ func TestPoolBorrowCheck(t *testing.T) {
 
 	t.Run("TestOnBorrowContext-error", func(t *testing.T) {
 		d := poolDialer{t: t}
-		p := &redis.Pool{
+		p := &redigox.Pool{
 			MaxIdle:             2,
 			DialContext:         d.dialContext,
-			TestOnBorrowContext: func(context.Context, redis.Conn, time.Time) error { return redis.Error("BLAH") },
+			TestOnBorrowContext: func(context.Context, redigox.Conn, time.Time) error { return redigox.Error("BLAH") },
 		}
 		defer p.Close()
 		pingN(context.Background(), p, 10)
@@ -479,12 +479,12 @@ func TestPoolBorrowCheck(t *testing.T) {
 		d := poolDialer{t: t}
 		var borrowErrs []error
 		var lastUsedTimes []time.Time
-		p := &redis.Pool{
+		p := &redigox.Pool{
 			MaxIdle:     2,
 			DialContext: d.dialContext,
-			TestOnBorrowContext: func(ctx context.Context, c redis.Conn, lastUsed time.Time) error {
+			TestOnBorrowContext: func(ctx context.Context, c redigox.Conn, lastUsed time.Time) error {
 				lastUsedTimes = append(lastUsedTimes, lastUsed)
-				_, err := redis.DoContext(c, ctx, "PING")
+				_, err := redigox.DoContext(c, ctx, "PING")
 				if err != nil {
 					borrowErrs = append(borrowErrs, err)
 				}
@@ -505,11 +505,11 @@ func TestPoolBorrowCheck(t *testing.T) {
 	t.Run("TestOnBorrowContext-context.Canceled", func(t *testing.T) {
 		d := poolDialer{t: t}
 		var borrowErrs []error
-		p := &redis.Pool{
+		p := &redigox.Pool{
 			MaxIdle:     2,
 			DialContext: d.dialContext,
-			TestOnBorrowContext: func(ctx context.Context, c redis.Conn, _ time.Time) error {
-				_, err := redis.DoContext(c, ctx, "PING")
+			TestOnBorrowContext: func(ctx context.Context, c redigox.Conn, _ time.Time) error {
+				_, err := redigox.DoContext(c, ctx, "PING")
 				if err != nil {
 					borrowErrs = append(borrowErrs, err)
 				}
@@ -538,7 +538,7 @@ func TestPoolBorrowCheck(t *testing.T) {
 
 func TestPoolMaxActive(t *testing.T) {
 	d := poolDialer{t: t}
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxIdle:   2,
 		MaxActive: 2,
 		Dial:      d.dial,
@@ -555,7 +555,7 @@ func TestPoolMaxActive(t *testing.T) {
 	d.check("1", p, 2, 2, 2)
 
 	c3 := p.Get()
-	if _, err := c3.Do("PING"); err != redis.ErrPoolExhausted {
+	if _, err := c3.Do("PING"); err != redigox.ErrPoolExhausted {
 		t.Errorf("expected pool exhausted")
 	}
 
@@ -575,7 +575,7 @@ func TestPoolMaxActive(t *testing.T) {
 
 func TestPoolWaitStats(t *testing.T) {
 	d := poolDialer{t: t}
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		Wait:      true,
 		MaxIdle:   2,
 		MaxActive: 2,
@@ -608,7 +608,7 @@ func TestPoolWaitStats(t *testing.T) {
 
 func TestPoolMonitorCleanup(t *testing.T) {
 	d := poolDialer{t: t}
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxIdle:   2,
 		MaxActive: 2,
 		Dial:      d.dial,
@@ -624,7 +624,7 @@ func TestPoolMonitorCleanup(t *testing.T) {
 
 func TestPoolPubSubCleanup(t *testing.T) {
 	d := poolDialer{t: t}
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxIdle:   2,
 		MaxActive: 2,
 		Dial:      d.dial,
@@ -654,7 +654,7 @@ func TestPoolPubSubCleanup(t *testing.T) {
 
 func TestPoolTransactionCleanup(t *testing.T) {
 	d := poolDialer{t: t}
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxIdle:   2,
 		MaxActive: 2,
 		Dial:      d.dial,
@@ -739,7 +739,7 @@ func TestPoolTransactionCleanup(t *testing.T) {
 	d.commands = nil
 }
 
-func startGoroutines(p *redis.Pool, cmd string, args ...any) chan error {
+func startGoroutines(p *redigox.Pool, cmd string, args ...any) chan error {
 	errs := make(chan error, testGoRoutines)
 	for i := 0; i < cap(errs); i++ {
 		go func() {
@@ -755,7 +755,7 @@ func startGoroutines(p *redis.Pool, cmd string, args ...any) chan error {
 
 func TestWaitPool(t *testing.T) {
 	d := poolDialer{t: t}
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxIdle:   1,
 		MaxActive: 1,
 		Dial:      d.dial,
@@ -784,7 +784,7 @@ func TestWaitPool(t *testing.T) {
 
 func TestWaitPoolClose(t *testing.T) {
 	d := poolDialer{t: t}
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxIdle:   1,
 		MaxActive: 1,
 		Dial:      d.dial,
@@ -807,7 +807,7 @@ func TestWaitPoolClose(t *testing.T) {
 			switch err {
 			case nil:
 				t.Fatal("blocked goroutine did not get error")
-			case redis.ErrPoolExhausted:
+			case redigox.ErrPoolExhausted:
 				t.Fatal("blocked goroutine got pool exhausted error")
 			}
 		case <-timeout:
@@ -821,7 +821,7 @@ func TestWaitPoolClose(t *testing.T) {
 func TestWaitPoolCommandError(t *testing.T) {
 	testErr := errors.New("test")
 	d := poolDialer{t: t}
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxIdle:   1,
 		MaxActive: 1,
 		Dial:      d.dial,
@@ -851,7 +851,7 @@ func TestWaitPoolCommandError(t *testing.T) {
 func TestWaitPoolDialError(t *testing.T) {
 	testErr := errors.New("test")
 	d := poolDialer{t: t}
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxIdle:   1,
 		MaxActive: 1,
 		Dial:      d.dial,
@@ -904,18 +904,18 @@ func TestLocking_TestOnBorrowFails_PoolDoesntCrash(t *testing.T) {
 
 	// First we'll Create a pool where the pilfering of idle connections fails.
 	d := poolDialer{t: t}
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxIdle:   count,
 		MaxActive: count,
 		Dial:      d.dial,
-		TestOnBorrow: func(redis.Conn, time.Time) error {
+		TestOnBorrow: func(redigox.Conn, time.Time) error {
 			return errors.New("No way back into the real world.")
 		},
 	}
 	defer p.Close()
 
 	// Fill the pool with idle connections.
-	conns := make([]redis.Conn, count)
+	conns := make([]redigox.Conn, count)
 	for i := range conns {
 		conns[i] = p.Get()
 	}
@@ -944,7 +944,7 @@ func TestLocking_TestOnBorrowFails_PoolDoesntCrash(t *testing.T) {
 
 func BenchmarkPoolGet(b *testing.B) {
 	b.StopTimer()
-	p := redis.Pool{Dial: func() (redis.Conn, error) { return redis.DialDefaultServer() }, MaxIdle: 2}
+	p := redigox.Pool{Dial: func() (redigox.Conn, error) { return redigox.DialDefaultServer() }, MaxIdle: 2}
 	c := p.Get()
 	if err := c.Err(); err != nil {
 		b.Fatal(err)
@@ -960,7 +960,7 @@ func BenchmarkPoolGet(b *testing.B) {
 
 func BenchmarkPoolGetErr(b *testing.B) {
 	b.StopTimer()
-	p := redis.Pool{Dial: func() (redis.Conn, error) { return redis.DialDefaultServer() }, MaxIdle: 2}
+	p := redigox.Pool{Dial: func() (redigox.Conn, error) { return redigox.DialDefaultServer() }, MaxIdle: 2}
 	c := p.Get()
 	if err := c.Err(); err != nil {
 		b.Fatal(err)
@@ -979,7 +979,7 @@ func BenchmarkPoolGetErr(b *testing.B) {
 
 func BenchmarkPoolGetPing(b *testing.B) {
 	b.StopTimer()
-	p := redis.Pool{Dial: func() (redis.Conn, error) { return redis.DialDefaultServer() }, MaxIdle: 2}
+	p := redigox.Pool{Dial: func() (redigox.Conn, error) { return redigox.DialDefaultServer() }, MaxIdle: 2}
 	c := p.Get()
 	if err := c.Err(); err != nil {
 		b.Fatal(err)
@@ -998,7 +998,7 @@ func BenchmarkPoolGetPing(b *testing.B) {
 
 func TestWaitPoolGetContext(t *testing.T) {
 	d := poolDialer{t: t}
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxIdle:   1,
 		MaxActive: 1,
 		Dial:      d.dial,
@@ -1014,7 +1014,7 @@ func TestWaitPoolGetContext(t *testing.T) {
 
 func TestWaitPoolGetContextIssue520(t *testing.T) {
 	d := poolDialer{t: t}
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxIdle:   1,
 		MaxActive: 1,
 		Dial:      d.dial,
@@ -1040,7 +1040,7 @@ func TestWaitPoolGetContextIssue520(t *testing.T) {
 
 func TestWaitPoolGetContextWithDialContext(t *testing.T) {
 	d := poolDialer{t: t}
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxIdle:     1,
 		MaxActive:   1,
 		DialContext: d.dialContext,
@@ -1061,9 +1061,9 @@ func TestPoolGetContext_DialContext(t *testing.T) {
 		return &testConn{}, nil
 	}
 
-	p := &redis.Pool{
-		DialContext: func(ctx context.Context) (redis.Conn, error) {
-			return redis.DialContext(ctx, "", "", redis.DialContextFunc(f))
+	p := &redigox.Pool{
+		DialContext: func(ctx context.Context) (redigox.Conn, error) {
+			return redigox.DialContext(ctx, "", "", redigox.DialContextFunc(f))
 		},
 	}
 	defer p.Close()
@@ -1078,13 +1078,13 @@ func TestPoolGetContext_DialContext(t *testing.T) {
 }
 
 func TestPoolGetContext_DialContext_CanceledContext(t *testing.T) {
-	addr, err := redis.DefaultServerAddr()
+	addr, err := redigox.DefaultServerAddr()
 	if err != nil {
-		t.Fatalf("redis.DefaultServerAddr returned %v", err)
+		t.Fatalf("redigox.DefaultServerAddr returned %v", err)
 	}
 
-	p := &redis.Pool{
-		DialContext: func(ctx context.Context) (redis.Conn, error) { return redis.DialContext(ctx, "tcp", addr) },
+	p := &redigox.Pool{
+		DialContext: func(ctx context.Context) (redigox.Conn, error) { return redigox.DialContext(ctx, "tcp", addr) },
 	}
 	defer p.Close()
 
@@ -1098,7 +1098,7 @@ func TestPoolGetContext_DialContext_CanceledContext(t *testing.T) {
 
 func TestWaitPoolGetAfterClose(t *testing.T) {
 	d := poolDialer{t: t}
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxIdle:   1,
 		MaxActive: 1,
 		Dial:      d.dial,
@@ -1114,7 +1114,7 @@ func TestWaitPoolGetAfterClose(t *testing.T) {
 func TestWaitPoolGetCanceledContext(t *testing.T) {
 	t.Run("without vacant connection in the pool", func(t *testing.T) {
 		d := poolDialer{t: t}
-		p := &redis.Pool{
+		p := &redigox.Pool{
 			MaxIdle:   1,
 			MaxActive: 1,
 			Dial:      d.dial,
@@ -1132,7 +1132,7 @@ func TestWaitPoolGetCanceledContext(t *testing.T) {
 	})
 	t.Run("with vacant connection in the pool", func(t *testing.T) {
 		d := poolDialer{t: t}
-		p := &redis.Pool{
+		p := &redigox.Pool{
 			MaxIdle:   1,
 			MaxActive: 1,
 			Dial:      d.dial,

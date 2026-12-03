@@ -12,14 +12,14 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-package redis_test
+package redigox_test
 
 import (
 	"context"
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/redis"
+	"github.com/gomodule/redigo/redigox"
 )
 
 type timeoutTestConn int
@@ -45,12 +45,12 @@ func (tc timeoutTestConn) Err() error                { return nil }
 func (tc timeoutTestConn) Close() error              { return nil }
 func (tc timeoutTestConn) Flush() error              { return nil }
 
-func testTimeout(t *testing.T, c redis.Conn) {
+func testTimeout(t *testing.T, c redigox.Conn) {
 	r, err := c.Do("PING")
 	if r != time.Duration(-1) || err != nil {
 		t.Errorf("Do() = %v, %v, want %v, %v", r, err, time.Duration(-1), nil)
 	}
-	r, err = redis.DoWithTimeout(c, time.Minute, "PING")
+	r, err = redigox.DoWithTimeout(c, time.Minute, "PING")
 	if r != time.Minute || err != nil {
 		t.Errorf("DoWithTimeout() = %v, %v, want %v, %v", r, err, time.Minute, nil)
 	}
@@ -58,7 +58,7 @@ func testTimeout(t *testing.T, c redis.Conn) {
 	if r != time.Duration(-1) || err != nil {
 		t.Errorf("Receive() = %v, %v, want %v, %v", r, err, time.Duration(-1), nil)
 	}
-	r, err = redis.ReceiveWithTimeout(c, time.Minute)
+	r, err = redigox.ReceiveWithTimeout(c, time.Minute)
 	if r != time.Minute || err != nil {
 		t.Errorf("ReceiveWithTimeout() = %v, %v, want %v, %v", r, err, time.Minute, nil)
 	}
@@ -69,7 +69,7 @@ func TestConnTimeout(t *testing.T) {
 }
 
 func TestPoolConnTimeout(t *testing.T) {
-	p := &redis.Pool{Dial: func() (redis.Conn, error) { return timeoutTestConn(0), nil }}
+	p := &redigox.Pool{Dial: func() (redigox.Conn, error) { return timeoutTestConn(0), nil }}
 	testTimeout(t, p.Get())
 }
 
@@ -92,14 +92,14 @@ func (cc contextDeadTestConn) Err() error                { return nil }
 func (cc contextDeadTestConn) Close() error              { return nil }
 func (cc contextDeadTestConn) Flush() error              { return nil }
 
-func testcontext(t *testing.T, c redis.Conn) {
+func testcontext(t *testing.T, c redigox.Conn) {
 	r, e := c.Do("PING")
 	if r != -1 || e != nil {
 		t.Errorf("Do() = %v, %v, want %v, %v", r, e, -1, nil)
 	}
 	ctx, f := context.WithTimeout(context.Background(), time.Minute)
 	defer f()
-	r, e = redis.DoContext(c, ctx, "PING")
+	r, e = redigox.DoContext(c, ctx, "PING")
 	if r != 1 || e != nil {
 		t.Errorf("DoContext() = %v, %v, want %v, %v", r, e, 1, nil)
 	}
@@ -107,7 +107,7 @@ func testcontext(t *testing.T, c redis.Conn) {
 	if r != -1 || e != nil {
 		t.Errorf("Receive() = %v, %v, want %v, %v", r, e, -1, nil)
 	}
-	r, e = redis.ReceiveContext(c, ctx)
+	r, e = redigox.ReceiveContext(c, ctx)
 	if r != 1 || e != nil {
 		t.Errorf("ReceiveContext() = %v, %v, want %v, %v", r, e, 1, nil)
 	}
@@ -118,6 +118,6 @@ func TestConnContext(t *testing.T) {
 }
 
 func TestPoolConnContext(t *testing.T) {
-	p := redis.Pool{Dial: func() (redis.Conn, error) { return contextDeadTestConn(0), nil }}
+	p := redigox.Pool{Dial: func() (redigox.Conn, error) { return contextDeadTestConn(0), nil }}
 	testcontext(t, p.Get())
 }

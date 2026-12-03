@@ -12,7 +12,7 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-package redis_test
+package redigox_test
 
 import (
 	"fmt"
@@ -20,20 +20,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/redis"
+	"github.com/gomodule/redigo/redigox"
 )
 
 var (
 	// These variables are declared at package level to remove distracting
 	// details from the examples.
-	c     redis.Conn
+	c     redigox.Conn
 	reply any
 	err   error
 )
 
 func ExampleScript() {
 	// Initialize a package-level variable with a script.
-	var getScript = redis.NewScript(1, `return redis.call('get', KEYS[1])`)
+	var getScript = redigox.NewScript(1, `return redis.call('get', KEYS[1])`)
 
 	// In a function, use the script Do method to evaluate the script. The Do
 	// method optimistically uses the EVALSHA command. If the script is not
@@ -42,7 +42,7 @@ func ExampleScript() {
 }
 
 func TestScript(t *testing.T) {
-	c, err := redis.DialDefaultServer()
+	c, err := redigox.DialDefaultServer()
 	if err != nil {
 		t.Fatalf("error connection to database, %v", err)
 	}
@@ -50,7 +50,7 @@ func TestScript(t *testing.T) {
 
 	// To test fall back in Do, we make script unique by adding comment with current time.
 	script := fmt.Sprintf("--%d\nreturn {KEYS[1],KEYS[2],ARGV[1],ARGV[2]}", time.Now().UnixNano())
-	s := redis.NewScript(2, script)
+	s := redigox.NewScript(2, script)
 	reply := []any{[]byte("key1"), []byte("key2"), []byte("arg1"), []byte("arg2")}
 
 	v, err := s.Do(c, "key1", "key2", "arg1", "arg2")

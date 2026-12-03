@@ -18,7 +18,7 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/gomodule/redigo/redis"
+	"github.com/gomodule/redigo/redigox"
 )
 
 // ConnMux multiplexes one or more connections to a single underlying
@@ -26,7 +26,7 @@ import (
 // that associate server side state with the connection or commands that put
 // the connection in a special mode.
 type ConnMux struct {
-	c redis.Conn
+	c redigox.Conn
 
 	sendMu sync.Mutex
 	sendID uint
@@ -36,12 +36,12 @@ type ConnMux struct {
 	recvWait map[uint]chan struct{}
 }
 
-func NewConnMux(c redis.Conn) *ConnMux {
+func NewConnMux(c redigox.Conn) *ConnMux {
 	return &ConnMux{c: c, recvWait: make(map[uint]chan struct{})}
 }
 
 // Get gets a connection. The application must close the returned connection.
-func (p *ConnMux) Get() redis.Conn {
+func (p *ConnMux) Get() redigox.Conn {
 	c := &muxConn{p: p}
 	c.ids = c.buf[:0]
 	return c

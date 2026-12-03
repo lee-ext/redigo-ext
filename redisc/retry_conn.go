@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/gomodule/redigo/redis"
+	"github.com/gomodule/redigo/redigox"
 )
 
 // RetryConn wraps the connection c (which must be a *redisc.Conn) into a
@@ -19,7 +19,7 @@ import (
 //
 // The only case where it returns a non-nil error is if c is not a
 // *redisc.Conn.
-func RetryConn(c redis.Conn, maxAtt int, tryAgainDelay time.Duration) (redis.Conn, error) {
+func RetryConn(c redigox.Conn, maxAtt int, tryAgainDelay time.Duration) (redigox.Conn, error) {
 	cc, ok := c.(*Conn)
 	if !ok {
 		return nil, errors.New("redisc: connection is not a *Conn")
@@ -81,7 +81,7 @@ func (rc *retryConn) Do(cmd string, args ...any) (any, error) {
 			}
 		}
 
-		var conn redis.Conn
+		var conn redigox.Conn
 		addr := re.Addr
 		asking = re.Type == "ASK"
 

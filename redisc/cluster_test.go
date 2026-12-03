@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/redis"
+	"github.com/gomodule/redigo/redigox"
 	"github.com/gomodule/redigo/redisc/redistest"
 	"github.com/gomodule/redigo/redisc/redistest/resp"
 	"github.com/stretchr/testify/assert"
@@ -95,7 +95,7 @@ func testEachNodeNone(t *testing.T, _ []string) {
 
 	// no known node
 	var count int
-	err := c.EachNode(false, func(addr string, conn redis.Conn) error {
+	err := c.EachNode(false, func(addr string, conn redigox.Conn) error {
 		count++
 		return nil
 	})
@@ -106,7 +106,7 @@ func testEachNodeNone(t *testing.T, _ []string) {
 
 	// no known replica
 	count = 0
-	err = c.EachNode(true, func(addr string, conn redis.Conn) error {
+	err = c.EachNode(true, func(addr string, conn redigox.Conn) error {
 		count++
 		return nil
 	})
@@ -116,11 +116,11 @@ func testEachNodeNone(t *testing.T, _ []string) {
 	assert.Equal(t, 0, count)
 }
 
-func assertNodeIdentity(t *testing.T, conn redis.Conn, gotAddr, wantPort, wantRole string) {
+func assertNodeIdentity(t *testing.T, conn redigox.Conn, gotAddr, wantPort, wantRole string) {
 	assertNodeIdentityIn(t, conn, gotAddr, wantRole, map[string]bool{wantPort: true})
 }
 
-func assertNodeIdentityIn(t *testing.T, conn redis.Conn, gotAddr, wantRole string, portIn map[string]bool) {
+func assertNodeIdentityIn(t *testing.T, conn redigox.Conn, gotAddr, wantRole string, portIn map[string]bool) {
 	var foundPort string
 	for port := range portIn {
 		if strings.HasSuffix(gotAddr, port) {
@@ -131,17 +131,17 @@ func assertNodeIdentityIn(t *testing.T, conn redis.Conn, gotAddr, wantRole strin
 	assert.NotEmpty(t, foundPort, "address not in %#v", portIn)
 	reply, err := conn.Do("ROLE")
 	require.NoError(t, err)
-	vs, err := redis.Values(reply)
+	vs, err := redigox.Values(reply)
 	require.NoError(t, err)
 
 	var role string
-	_, err = redis.Scan(vs, &role)
+	_, err = redigox.Scan(vs, &role)
 	require.NoError(t, err)
 	assert.Equal(t, wantRole, role)
 
 	reply, err = conn.Do("INFO", "server")
 	require.NoError(t, err)
-	info, err := redis.String(reply)
+	info, err := redigox.String(reply)
 	require.NoError(t, err)
 	assert.Contains(t, info, "tcp_port"+foundPort)
 }
@@ -154,7 +154,7 @@ func testEachNodeSome(t *testing.T, ports []string) {
 
 	// only the single startup node at the moment
 	var count int
-	err := c.EachNode(false, func(addr string, conn redis.Conn) error {
+	err := c.EachNode(false, func(addr string, conn redigox.Conn) error {
 		count++
 		assertNodeIdentity(t, conn, addr, ports[0], "master")
 		return nil
@@ -164,7 +164,7 @@ func testEachNodeSome(t *testing.T, ports []string) {
 
 	// no known replica
 	count = 0
-	err = c.EachNode(true, func(addr string, conn redis.Conn) error {
+	err = c.EachNode(true, func(addr string, conn redigox.Conn) error {
 		count++
 		return nil
 	})
@@ -181,7 +181,7 @@ func testEachNodeSome(t *testing.T, ports []string) {
 	}
 
 	count = 0
-	err = c.EachNode(false, func(addr string, conn redis.Conn) error {
+	err = c.EachNode(false, func(addr string, conn redigox.Conn) error {
 		count++
 		assertNodeIdentityIn(t, conn, addr, "master", portsIn)
 		return nil
@@ -191,7 +191,7 @@ func testEachNodeSome(t *testing.T, ports []string) {
 
 	// no known replica
 	count = 0
-	err = c.EachNode(true, func(addr string, conn redis.Conn) error {
+	err = c.EachNode(true, func(addr string, conn redigox.Conn) error {
 		count++
 		return nil
 	})
@@ -209,7 +209,7 @@ func testEachNodeSomeWithReplica(t *testing.T, ports []string) {
 
 	// only the single startup node at the moment
 	var count int
-	err := c.EachNode(false, func(addr string, conn redis.Conn) error {
+	err := c.EachNode(false, func(addr string, conn redigox.Conn) error {
 		count++
 		assertNodeIdentity(t, conn, addr, ports[0], "master")
 		return nil
@@ -219,7 +219,7 @@ func testEachNodeSomeWithReplica(t *testing.T, ports []string) {
 
 	// no known replica
 	count = 0
-	err = c.EachNode(true, func(addr string, conn redis.Conn) error {
+	err = c.EachNode(true, func(addr string, conn redigox.Conn) error {
 		count++
 		return nil
 	})
@@ -238,7 +238,7 @@ func testEachNodeSomeWithReplica(t *testing.T, ports []string) {
 	}
 
 	count = 0
-	err = c.EachNode(false, func(addr string, conn redis.Conn) error {
+	err = c.EachNode(false, func(addr string, conn redigox.Conn) error {
 		count++
 		assertNodeIdentityIn(t, conn, addr, "master", portsIn)
 		return nil
@@ -253,7 +253,7 @@ func testEachNodeSomeWithReplica(t *testing.T, ports []string) {
 	}
 
 	count = 0
-	err = c.EachNode(true, func(addr string, conn redis.Conn) error {
+	err = c.EachNode(true, func(addr string, conn redigox.Conn) error {
 		count++
 		assertNodeIdentityIn(t, conn, addr, "slave", portsIn)
 		return nil
@@ -286,15 +286,15 @@ func testEachNodeScanKeysWithReplica(t *testing.T, ports []string) {
 
 	// collect from primaries
 	var gotKeys []string
-	err := c.EachNode(false, func(addr string, conn redis.Conn) error {
+	err := c.EachNode(false, func(addr string, conn redigox.Conn) error {
 		var cursor int
 		for {
 			var keyList []string
 			reply, err := conn.Do("SCAN", cursor, "MATCH", prefix+"*")
 			require.NoError(t, err)
-			vs, err := redis.Values(reply)
+			vs, err := redigox.Values(reply)
 			require.NoError(t, err)
-			_, err = redis.Scan(vs, &cursor, &keyList)
+			_, err = redigox.Scan(vs, &cursor, &keyList)
 			require.NoError(t, err)
 			gotKeys = append(gotKeys, keyList...)
 			if cursor == 0 {
@@ -307,15 +307,15 @@ func testEachNodeScanKeysWithReplica(t *testing.T, ports []string) {
 
 	// collect from replicas
 	gotKeys = nil
-	err = c.EachNode(true, func(addr string, conn redis.Conn) error {
+	err = c.EachNode(true, func(addr string, conn redigox.Conn) error {
 		var cursor int
 		for {
 			var keyList []string
 			reply, err := conn.Do("SCAN", cursor, "MATCH", prefix+"*")
 			require.NoError(t, err)
-			vs, err := redis.Values(reply)
+			vs, err := redigox.Values(reply)
 			require.NoError(t, err)
-			_, err = redis.Scan(vs, &cursor, &keyList)
+			_, err = redigox.Scan(vs, &cursor, &keyList)
 			require.NoError(t, err)
 			gotKeys = append(gotKeys, keyList...)
 			if cursor == 0 {
@@ -387,7 +387,7 @@ func testLayoutMovedWithReplica(t *testing.T, ports []string) {
 	// which hashes to a high slot. This will result in a MOVED error that will
 	// update the single mapping and trigger a full refresh.
 	var eachCalls int
-	_ = c.EachNode(false, func(_ string, conn redis.Conn) error {
+	_ = c.EachNode(false, func(_ string, conn redigox.Conn) error {
 		eachCalls++
 		_, err := conn.Do("GET", "a")
 		if assert.Error(t, err) {
@@ -503,7 +503,7 @@ func testClusterNeedsRefresh(t *testing.T, ports []string) {
 func testClusterClose(t *testing.T, ports []string) {
 	c := &Cluster{
 		StartupNodes: []string{ports[0]},
-		DialOptions:  []redis.DialOption{redis.DialConnectTimeout(2 * time.Second)},
+		DialOptions:  []redigox.DialOption{redigox.DialConnectTimeout(2 * time.Second)},
 		CreatePool:   createPool,
 	}
 	defer func() { _ = c.Close() }()
@@ -537,7 +537,7 @@ func testClusterClose(t *testing.T, ports []string) {
 	if err := c.Refresh(); assert.Error(t, err, "Refresh after Close") {
 		assert.Contains(t, err.Error(), "redisc: closed", "expected message")
 	}
-	if err := c.EachNode(false, func(addr string, c redis.Conn) error { return c.Err() }); assert.Error(t, err, "EachNode after Close") {
+	if err := c.EachNode(false, func(addr string, c redigox.Conn) error { return c.Err() }); assert.Error(t, err, "EachNode after Close") {
 		assert.Contains(t, err.Error(), "redisc: closed", "expected message")
 	}
 
@@ -565,7 +565,7 @@ func testClusterClosedRefresh(t *testing.T, ports []string) {
 	done := make(chan bool)
 	c := &Cluster{
 		StartupNodes: []string{ports[0]},
-		DialOptions:  []redis.DialOption{redis.DialConnectTimeout(2 * time.Second)},
+		DialOptions:  []redigox.DialOption{redigox.DialConnectTimeout(2 * time.Second)},
 		CreatePool:   createPool,
 		BgError: func(src BgErrorSrc, err error) {
 			if src == ClusterRefresh {
@@ -609,10 +609,10 @@ func TestGetPoolTimedOut(t *testing.T) {
 	})
 	defer s.Close()
 
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxActive: 1,
-		Dial: func() (redis.Conn, error) {
-			return redis.Dial("tcp", s.Addr)
+		Dial: func() (redigox.Conn, error) {
+			return redigox.Dial("tcp", s.Addr)
 		},
 		Wait: true,
 	}
@@ -648,10 +648,10 @@ func TestGetPoolWaitOnFull(t *testing.T) {
 		waitTime  = 3 * usageTime          // how long we want to wait
 	)
 
-	p := &redis.Pool{
+	p := &redigox.Pool{
 		MaxActive: 1,
-		Dial: func() (redis.Conn, error) {
-			return redis.Dial("tcp", s.Addr)
+		Dial: func() (redigox.Conn, error) {
+			return redigox.Dial("tcp", s.Addr)
 		},
 		Wait: true,
 	}
@@ -685,15 +685,15 @@ func TestGetPoolWaitOnFull(t *testing.T) {
 	_ = conn2.Close()
 }
 
-func createPool(addr string, opts ...redis.DialOption) (*redis.Pool, error) {
-	return &redis.Pool{
+func createPool(addr string, opts ...redigox.DialOption) (*redigox.Pool, error) {
+	return &redigox.Pool{
 		MaxIdle:     5,
 		MaxActive:   10,
 		IdleTimeout: time.Minute,
-		Dial: func() (redis.Conn, error) {
-			return redis.Dial("tcp", addr, opts...)
+		Dial: func() (redigox.Conn, error) {
+			return redigox.Dial("tcp", addr, opts...)
 		},
-		TestOnBorrow: func(c redis.Conn, t time.Time) error {
+		TestOnBorrow: func(c redigox.Conn, t time.Time) error {
 			_, err := c.Do("PING")
 			return err
 		},
@@ -720,7 +720,7 @@ func waitForClusterRefresh(cluster *Cluster, fn func()) {
 
 type redisCmd struct {
 	name   string
-	args   redis.Args
+	args   redigox.Args
 	resp   any // if resp is of type lenResult, asserts that there is a result at least this long
 	errMsg string
 }
@@ -730,154 +730,154 @@ type lenResult int
 func TestCommands(t *testing.T) {
 	cmdsPerGroup := map[string][]redisCmd{
 		"cluster": {
-			{"CLUSTER", redis.Args{"INFO"}, lenResult(10), ""},
+			{"CLUSTER", redigox.Args{"INFO"}, lenResult(10), ""},
 			{"READONLY", nil, "OK", ""},
 			{"READWRITE", nil, "OK", ""},
-			{"CLUSTER", redis.Args{"COUNTKEYSINSLOT", 12345}, int64(0), ""},
-			{"CLUSTER", redis.Args{"KEYSLOT", "a"}, int64(15495), ""},
-			{"CLUSTER", redis.Args{"NODES"}, lenResult(100), ""},
+			{"CLUSTER", redigox.Args{"COUNTKEYSINSLOT", 12345}, int64(0), ""},
+			{"CLUSTER", redigox.Args{"KEYSLOT", "a"}, int64(15495), ""},
+			{"CLUSTER", redigox.Args{"NODES"}, lenResult(100), ""},
 		},
 		"connection": {
-			{"AUTH", redis.Args{"pwd"}, nil, "AUTH"},
-			{"ECHO", redis.Args{"a"}, []byte("a"), ""},
+			{"AUTH", redigox.Args{"pwd"}, nil, "AUTH"},
+			{"ECHO", redigox.Args{"a"}, []byte("a"), ""},
 			{"PING", nil, "PONG", ""},
-			{"SELECT", redis.Args{1}, nil, "ERR SELECT is not allowed in cluster mode"},
+			{"SELECT", redigox.Args{1}, nil, "ERR SELECT is not allowed in cluster mode"},
 			{"QUIT", nil, "OK", ""},
 		},
 		"hashes": {
-			{"HSET", redis.Args{"ha", "f1", "1"}, int64(1), ""},
-			{"HLEN", redis.Args{"ha"}, int64(1), ""},
-			{"HEXISTS", redis.Args{"ha", "f1"}, int64(1), ""},
-			{"HDEL", redis.Args{"ha", "f1", "f2"}, int64(1), ""},
-			{"HINCRBY", redis.Args{"hb", "f1", "1"}, int64(1), ""},
-			{"HINCRBYFLOAT", redis.Args{"hb", "f2", "0.5"}, []byte("0.5"), ""},
-			{"HKEYS", redis.Args{"hb"}, []any{[]byte("f1"), []byte("f2")}, ""},
-			{"HMGET", redis.Args{"hb", "f1", "f2"}, []any{[]byte("1"), []byte("0.5")}, ""},
-			{"HMSET", redis.Args{"hc", "f1", "a", "f2", "b"}, "OK", ""},
-			{"HSET", redis.Args{"ha", "f1", "2"}, int64(1), ""},
-			{"HGET", redis.Args{"ha", "f1"}, []byte("2"), ""},
-			{"HGETALL", redis.Args{"ha"}, []any{[]byte("f1"), []byte("2")}, ""},
-			{"HSETNX", redis.Args{"ha", "f2", "3"}, int64(1), ""},
-			//{"HSTRLEN", redis.Args{"hb", "f2"}, int64(3), ""}, // redis 3.2 only
-			{"HVALS", redis.Args{"hb"}, []any{[]byte("1"), []byte("0.5")}, ""},
-			{"HSCAN", redis.Args{"hb", 0}, lenResult(2), ""},
+			{"HSET", redigox.Args{"ha", "f1", "1"}, int64(1), ""},
+			{"HLEN", redigox.Args{"ha"}, int64(1), ""},
+			{"HEXISTS", redigox.Args{"ha", "f1"}, int64(1), ""},
+			{"HDEL", redigox.Args{"ha", "f1", "f2"}, int64(1), ""},
+			{"HINCRBY", redigox.Args{"hb", "f1", "1"}, int64(1), ""},
+			{"HINCRBYFLOAT", redigox.Args{"hb", "f2", "0.5"}, []byte("0.5"), ""},
+			{"HKEYS", redigox.Args{"hb"}, []any{[]byte("f1"), []byte("f2")}, ""},
+			{"HMGET", redigox.Args{"hb", "f1", "f2"}, []any{[]byte("1"), []byte("0.5")}, ""},
+			{"HMSET", redigox.Args{"hc", "f1", "a", "f2", "b"}, "OK", ""},
+			{"HSET", redigox.Args{"ha", "f1", "2"}, int64(1), ""},
+			{"HGET", redigox.Args{"ha", "f1"}, []byte("2"), ""},
+			{"HGETALL", redigox.Args{"ha"}, []any{[]byte("f1"), []byte("2")}, ""},
+			{"HSETNX", redigox.Args{"ha", "f2", "3"}, int64(1), ""},
+			//{"HSTRLEN", redigox.Args{"hb", "f2"}, int64(3), ""}, // redis 3.2 only
+			{"HVALS", redigox.Args{"hb"}, []any{[]byte("1"), []byte("0.5")}, ""},
+			{"HSCAN", redigox.Args{"hb", 0}, lenResult(2), ""},
 		},
 		"hyperloglog": {
-			{"PFADD", redis.Args{"hll", "a", "b", "c"}, int64(1), ""},
-			{"PFCOUNT", redis.Args{"hll"}, int64(3), ""},
-			{"PFADD", redis.Args{"hll2", "d"}, int64(1), ""},
-			{"PFMERGE", redis.Args{"hll", "hll2"}, nil, "CROSSSLOT"},
+			{"PFADD", redigox.Args{"hll", "a", "b", "c"}, int64(1), ""},
+			{"PFCOUNT", redigox.Args{"hll"}, int64(3), ""},
+			{"PFADD", redigox.Args{"hll2", "d"}, int64(1), ""},
+			{"PFMERGE", redigox.Args{"hll", "hll2"}, nil, "CROSSSLOT"},
 		},
 		"keys": {
 			// connection will bind to the node that serves slot of "k1"
-			{"SET", redis.Args{"k1", "z"}, "OK", ""},
-			{"EXISTS", redis.Args{"k1"}, int64(1), ""},
-			{"DUMP", redis.Args{"k1"}, lenResult(10), ""},
-			{"EXPIRE", redis.Args{"k1", 10}, int64(1), ""},
-			{"EXPIREAT", redis.Args{"k1", time.Now().Add(time.Hour).Unix()}, int64(1), ""},
-			{"KEYS", redis.Args{"z*"}, []any{}, ""}, // KEYS is supported, but uses a random node and returns keys from that node (undeterministic)
-			{"MOVE", redis.Args{"k1", 2}, nil, "ERR MOVE is not allowed in cluster mode"},
-			{"PERSIST", redis.Args{"k1"}, int64(1), ""},
-			{"PEXPIRE", redis.Args{"k1", 10000}, int64(1), ""},
-			{"PEXPIREAT", redis.Args{"k1", time.Now().Add(time.Hour).UnixNano() / int64(time.Millisecond)}, int64(1), ""},
-			{"PTTL", redis.Args{"k1"}, lenResult(3500000), ""},
+			{"SET", redigox.Args{"k1", "z"}, "OK", ""},
+			{"EXISTS", redigox.Args{"k1"}, int64(1), ""},
+			{"DUMP", redigox.Args{"k1"}, lenResult(10), ""},
+			{"EXPIRE", redigox.Args{"k1", 10}, int64(1), ""},
+			{"EXPIREAT", redigox.Args{"k1", time.Now().Add(time.Hour).Unix()}, int64(1), ""},
+			{"KEYS", redigox.Args{"z*"}, []any{}, ""}, // KEYS is supported, but uses a random node and returns keys from that node (undeterministic)
+			{"MOVE", redigox.Args{"k1", 2}, nil, "ERR MOVE is not allowed in cluster mode"},
+			{"PERSIST", redigox.Args{"k1"}, int64(1), ""},
+			{"PEXPIRE", redigox.Args{"k1", 10000}, int64(1), ""},
+			{"PEXPIREAT", redigox.Args{"k1", time.Now().Add(time.Hour).UnixNano() / int64(time.Millisecond)}, int64(1), ""},
+			{"PTTL", redigox.Args{"k1"}, lenResult(3500000), ""},
 			// RANDOMKEY is not deterministic
-			{"RENAME", redis.Args{"k1", "k2"}, nil, "CROSSSLOT"},
-			{"RENAMENX", redis.Args{"k1", "k2"}, nil, "CROSSSLOT"},
-			{"SCAN", redis.Args{0}, lenResult(2), ""}, // works, but only for the keys on that random node
-			{"TTL", redis.Args{"k1"}, lenResult(3000), ""},
-			{"TYPE", redis.Args{"k1"}, "string", ""},
-			{"DEL", redis.Args{"k1"}, int64(1), ""},
-			{"SADD", redis.Args{"k1", "a", "z", "d"}, int64(3), ""},
-			{"SORT", redis.Args{"k1", "ALPHA"}, []any{[]byte("a"), []byte("d"), []byte("z")}, ""},
-			{"DEL", redis.Args{"a", "b"}, nil, "CROSSSLOT"},
+			{"RENAME", redigox.Args{"k1", "k2"}, nil, "CROSSSLOT"},
+			{"RENAMENX", redigox.Args{"k1", "k2"}, nil, "CROSSSLOT"},
+			{"SCAN", redigox.Args{0}, lenResult(2), ""}, // works, but only for the keys on that random node
+			{"TTL", redigox.Args{"k1"}, lenResult(3000), ""},
+			{"TYPE", redigox.Args{"k1"}, "string", ""},
+			{"DEL", redigox.Args{"k1"}, int64(1), ""},
+			{"SADD", redigox.Args{"k1", "a", "z", "d"}, int64(3), ""},
+			{"SORT", redigox.Args{"k1", "ALPHA"}, []any{[]byte("a"), []byte("d"), []byte("z")}, ""},
+			{"DEL", redigox.Args{"a", "b"}, nil, "CROSSSLOT"},
 		},
 		"lists": {
-			{"LPUSH", redis.Args{"l1", "a", "b", "c"}, int64(3), ""},
-			{"LINDEX", redis.Args{"l1", 1}, []byte("b"), ""},
-			{"LINSERT", redis.Args{"l1", "BEFORE", "b", "d"}, int64(4), ""},
-			{"LLEN", redis.Args{"l1"}, int64(4), ""},
-			{"LPOP", redis.Args{"l1"}, []byte("c"), ""},
-			{"LPUSHX", redis.Args{"l1", "e"}, int64(4), ""},
-			{"LRANGE", redis.Args{"l1", 0, 1}, []any{[]byte("e"), []byte("d")}, ""},
-			{"LREM", redis.Args{"l1", 0, "d"}, int64(1), ""},
-			{"LSET", redis.Args{"l1", 0, "f"}, "OK", ""},
-			{"LTRIM", redis.Args{"l1", 0, 3}, "OK", ""},
-			{"RPOP", redis.Args{"l1"}, []byte("a"), ""},
-			{"RPOPLPUSH", redis.Args{"l1", "l2"}, nil, "CROSSSLOT"},
-			{"RPUSH", redis.Args{"l1", "g"}, int64(3), ""},
-			{"RPUSH", redis.Args{"l1", "h"}, int64(4), ""},
-			{"BLPOP", redis.Args{"l1", 1}, lenResult(2), ""},
-			{"BRPOP", redis.Args{"l1", 1}, lenResult(2), ""},
-			{"BRPOPLPUSH", redis.Args{"l1", "l2", 1}, nil, "CROSSSLOT"},
+			{"LPUSH", redigox.Args{"l1", "a", "b", "c"}, int64(3), ""},
+			{"LINDEX", redigox.Args{"l1", 1}, []byte("b"), ""},
+			{"LINSERT", redigox.Args{"l1", "BEFORE", "b", "d"}, int64(4), ""},
+			{"LLEN", redigox.Args{"l1"}, int64(4), ""},
+			{"LPOP", redigox.Args{"l1"}, []byte("c"), ""},
+			{"LPUSHX", redigox.Args{"l1", "e"}, int64(4), ""},
+			{"LRANGE", redigox.Args{"l1", 0, 1}, []any{[]byte("e"), []byte("d")}, ""},
+			{"LREM", redigox.Args{"l1", 0, "d"}, int64(1), ""},
+			{"LSET", redigox.Args{"l1", 0, "f"}, "OK", ""},
+			{"LTRIM", redigox.Args{"l1", 0, 3}, "OK", ""},
+			{"RPOP", redigox.Args{"l1"}, []byte("a"), ""},
+			{"RPOPLPUSH", redigox.Args{"l1", "l2"}, nil, "CROSSSLOT"},
+			{"RPUSH", redigox.Args{"l1", "g"}, int64(3), ""},
+			{"RPUSH", redigox.Args{"l1", "h"}, int64(4), ""},
+			{"BLPOP", redigox.Args{"l1", 1}, lenResult(2), ""},
+			{"BRPOP", redigox.Args{"l1", 1}, lenResult(2), ""},
+			{"BRPOPLPUSH", redigox.Args{"l1", "l2", 1}, nil, "CROSSSLOT"},
 		},
 		"pubsub": {
-			{"PUBSUB", redis.Args{"NUMPAT"}, lenResult(0), ""},
-			{"PUBLISH", redis.Args{"ev1", "a"}, lenResult(0), ""},
-			// to actually subscribe to events, only Send must be called, and Receive to listen (or redis.PubSubConn must be used)
+			{"PUBSUB", redigox.Args{"NUMPAT"}, lenResult(0), ""},
+			{"PUBLISH", redigox.Args{"ev1", "a"}, lenResult(0), ""},
+			// to actually subscribe to events, only Send must be called, and Receive to listen (or redigox.PubSubConn must be used)
 		},
 		"scripting": {
-			{"SCRIPT", redis.Args{"FLUSH"}, "OK", ""},
-			{"SCRIPT", redis.Args{"EXISTS", "return GET x"}, []any{int64(0)}, ""},
+			{"SCRIPT", redigox.Args{"FLUSH"}, "OK", ""},
+			{"SCRIPT", redigox.Args{"EXISTS", "return GET x"}, []any{int64(0)}, ""},
 			// to actually use scripts with keys, conn.Bind must be called to select the right node
 		},
 		"server": {
-			{"CLIENT", redis.Args{"LIST"}, lenResult(10), ""},
+			{"CLIENT", redigox.Args{"LIST"}, lenResult(10), ""},
 			{"COMMAND", nil, lenResult(50), ""},
 			{"INFO", nil, lenResult(100), ""},
 			{"TIME", nil, lenResult(2), ""},
 		},
 		"sets": {
-			{"SADD", redis.Args{"t1", "a", "b"}, int64(2), ""},
-			{"SADD", redis.Args{"{t1}.b", "c", "b"}, int64(2), ""},
-			{"SCARD", redis.Args{"t1"}, int64(2), ""},
-			{"SDIFF", redis.Args{"t1", "t2"}, nil, "CROSSSLOT"},
-			{"SDIFFSTORE", redis.Args{"{t1}.3", "t1", "{t1}.2"}, int64(2), ""},
-			{"SINTER", redis.Args{"t1", "{t1}.b"}, []any{[]byte("b")}, ""},
-			{"SINTERSTORE", redis.Args{"{t1}.c", "t1", "{t1}.b"}, int64(1), ""},
-			{"SISMEMBER", redis.Args{"t1", "a"}, int64(1), ""},
-			{"SMEMBERS", redis.Args{"t1"}, lenResult(2), ""}, // order is not deterministic
-			{"SMOVE", redis.Args{"t1", "{t1}.c", "a"}, int64(1), ""},
-			{"SPOP", redis.Args{"t3{t1}"}, nil, ""},
-			{"SRANDMEMBER", redis.Args{"t3{t1}"}, nil, ""},
-			{"SREM", redis.Args{"t1", "b"}, int64(1), ""},
-			{"SSCAN", redis.Args{"{t1}.b", 0}, lenResult(2), ""},
-			{"SUNION", redis.Args{"{t1}.b", "{t1}.c"}, lenResult(3), ""},
-			{"SUNIONSTORE", redis.Args{"{t1}.d", "{t1}.b", "{t1}.c"}, int64(3), ""},
+			{"SADD", redigox.Args{"t1", "a", "b"}, int64(2), ""},
+			{"SADD", redigox.Args{"{t1}.b", "c", "b"}, int64(2), ""},
+			{"SCARD", redigox.Args{"t1"}, int64(2), ""},
+			{"SDIFF", redigox.Args{"t1", "t2"}, nil, "CROSSSLOT"},
+			{"SDIFFSTORE", redigox.Args{"{t1}.3", "t1", "{t1}.2"}, int64(2), ""},
+			{"SINTER", redigox.Args{"t1", "{t1}.b"}, []any{[]byte("b")}, ""},
+			{"SINTERSTORE", redigox.Args{"{t1}.c", "t1", "{t1}.b"}, int64(1), ""},
+			{"SISMEMBER", redigox.Args{"t1", "a"}, int64(1), ""},
+			{"SMEMBERS", redigox.Args{"t1"}, lenResult(2), ""}, // order is not deterministic
+			{"SMOVE", redigox.Args{"t1", "{t1}.c", "a"}, int64(1), ""},
+			{"SPOP", redigox.Args{"t3{t1}"}, nil, ""},
+			{"SRANDMEMBER", redigox.Args{"t3{t1}"}, nil, ""},
+			{"SREM", redigox.Args{"t1", "b"}, int64(1), ""},
+			{"SSCAN", redigox.Args{"{t1}.b", 0}, lenResult(2), ""},
+			{"SUNION", redigox.Args{"{t1}.b", "{t1}.c"}, lenResult(3), ""},
+			{"SUNIONSTORE", redigox.Args{"{t1}.d", "{t1}.b", "{t1}.c"}, int64(3), ""},
 		},
 		"sortedsets": {
-			{"ZADD", redis.Args{"z1", 1, "m1", 2, "m2", 3, "m3"}, int64(3), ""},
-			{"ZCARD", redis.Args{"z1"}, int64(3), ""},
-			{"ZCOUNT", redis.Args{"z1", "(1", "3"}, int64(2), ""},
-			{"ZINCRBY", redis.Args{"z1", 1, "m1"}, []byte("2"), ""},
-			{"ZINTERSTORE", redis.Args{"z2", 1, "z1"}, nil, "CROSSSLOT"},
-			{"ZLEXCOUNT", redis.Args{"z1", "[m1", "[m2"}, int64(2), ""},
-			{"ZRANGE", redis.Args{"z1", 0, 0}, []any{[]byte("m1")}, ""},
-			{"ZRANGEBYLEX", redis.Args{"z1", "[m1", "(m2"}, []any{[]byte("m1")}, ""},
-			{"ZRANGEBYSCORE", redis.Args{"z1", "(2", "3"}, []any{[]byte("m3")}, ""},
-			{"ZRANK", redis.Args{"z1", "m3"}, int64(2), ""},
-			{"ZREM", redis.Args{"z1", "m1"}, int64(1), ""},
+			{"ZADD", redigox.Args{"z1", 1, "m1", 2, "m2", 3, "m3"}, int64(3), ""},
+			{"ZCARD", redigox.Args{"z1"}, int64(3), ""},
+			{"ZCOUNT", redigox.Args{"z1", "(1", "3"}, int64(2), ""},
+			{"ZINCRBY", redigox.Args{"z1", 1, "m1"}, []byte("2"), ""},
+			{"ZINTERSTORE", redigox.Args{"z2", 1, "z1"}, nil, "CROSSSLOT"},
+			{"ZLEXCOUNT", redigox.Args{"z1", "[m1", "[m2"}, int64(2), ""},
+			{"ZRANGE", redigox.Args{"z1", 0, 0}, []any{[]byte("m1")}, ""},
+			{"ZRANGEBYLEX", redigox.Args{"z1", "[m1", "(m2"}, []any{[]byte("m1")}, ""},
+			{"ZRANGEBYSCORE", redigox.Args{"z1", "(2", "3"}, []any{[]byte("m3")}, ""},
+			{"ZRANK", redigox.Args{"z1", "m3"}, int64(2), ""},
+			{"ZREM", redigox.Args{"z1", "m1"}, int64(1), ""},
 			// TODO : complete commands...
-			{"ZSCORE", redis.Args{"z1", "m3"}, []byte("3"), ""},
+			{"ZSCORE", redigox.Args{"z1", "m3"}, []byte("3"), ""},
 		},
 		"strings": {
-			{"APPEND", redis.Args{"s1", "a"}, int64(1), ""},
-			{"BITCOUNT", redis.Args{"s1"}, int64(3), ""},
-			{"GET", redis.Args{"s1"}, []byte("a"), ""},
-			{"MSET", redis.Args{"s2", "b", "s3", "c"}, "", "CROSSSLOT"},
-			{"SET", redis.Args{"s{b}", "b"}, "OK", ""},
-			{"SET", redis.Args{"s{bcd}", "c"}, "OK", ""},
+			{"APPEND", redigox.Args{"s1", "a"}, int64(1), ""},
+			{"BITCOUNT", redigox.Args{"s1"}, int64(3), ""},
+			{"GET", redigox.Args{"s1"}, []byte("a"), ""},
+			{"MSET", redigox.Args{"s2", "b", "s3", "c"}, "", "CROSSSLOT"},
+			{"SET", redigox.Args{"s{b}", "b"}, "OK", ""},
+			{"SET", redigox.Args{"s{bcd}", "c"}, "OK", ""},
 			// keys "b" (3300) and "bcd" (1872) are both in a hash slot < 5000, so on same node for this test
 			// yet it still fails with CROSSSLOT (i.e. redis does not accept multi-key commands that don't
 			// strictly hash to the same slot, regardless of which host serves them).
-			{"MGET", redis.Args{"s{b}", "s{bcd}"}, "", "CROSSSLOT"},
+			{"MGET", redigox.Args{"s{b}", "s{bcd}"}, "", "CROSSSLOT"},
 		},
 		"transactions": {
 			{"DISCARD", nil, "", "ERR DISCARD without MULTI"},
 			{"EXEC", nil, "", "ERR EXEC without MULTI"},
 			{"MULTI", nil, "OK", ""},
-			{"SET", redis.Args{"tr1", 1}, "OK", ""},
-			{"WATCH", redis.Args{"tr1"}, "OK", ""},
+			{"SET", redigox.Args{"tr1", 1}, "OK", ""},
+			{"WATCH", redigox.Args{"tr1"}, "OK", ""},
 			{"UNWATCH", nil, "OK", ""},
 			// to actually use transactions, conn.Bind must be called to select the right node
 		},
@@ -891,7 +891,7 @@ func TestCommands(t *testing.T) {
 	}
 	c := &Cluster{
 		StartupNodes: ports,
-		DialOptions:  []redis.DialOption{redis.DialConnectTimeout(2 * time.Second)},
+		DialOptions:  []redigox.DialOption{redigox.DialConnectTimeout(2 * time.Second)},
 		CreatePool:   createPool,
 	}
 	defer func() { _ = c.Close() }()
@@ -940,10 +940,10 @@ func runTransactionsCommands(t *testing.T, c *Cluster, wg *sync.WaitGroup) {
 
 	reply, err := conn.Do("MGET", "tr{a}1", "tr{a}2")
 	require.NoError(t, err, "MGET")
-	values, err := redis.Values(reply)
+	values, err := redigox.Values(reply)
 	require.NoError(t, err, "MGET")
 	var v []string
-	require.NoError(t, redis.ScanSlice(values, &v), "MGET")
+	require.NoError(t, redigox.ScanSlice(values, &v), "MGET")
 	if assert.Equal(t, 2, len(v), "Number of MGET results") {
 		assert.Equal(t, "a", v[0], "MGET[0]")
 		assert.Equal(t, "b", v[1], "MGET[1]")
@@ -953,7 +953,7 @@ func runTransactionsCommands(t *testing.T, c *Cluster, wg *sync.WaitGroup) {
 func runPubSubCommands(t *testing.T, c *Cluster, steps, stop chan int) {
 	conn, err := c.Dial()
 	require.NoError(t, err, "Dial for PubSub")
-	psc := redis.PubSubConn{Conn: conn}
+	psc := redigox.PubSubConn{Conn: conn}
 	assert.NoError(t, psc.PSubscribe("ev*"), "PSubscribe")
 	assert.NoError(t, psc.Subscribe("e1"), "Subscribe")
 
@@ -971,7 +971,7 @@ loop:
 
 		v := psc.Receive()
 		switch v := v.(type) {
-		case redis.Message:
+		case redigox.Message:
 			if !assert.Equal(t, []byte("a"), v.Data, "Received value") {
 				t.Logf("%T", v)
 			}
@@ -992,7 +992,7 @@ loop:
 func runScriptCommands(t *testing.T, c *Cluster, wg *sync.WaitGroup) {
 	defer wg.Done()
 
-	var script = redis.NewScript(2, `
+	var script = redigox.NewScript(2, `
 		redis.call("SET", KEYS[1], ARGV[1])
 		redis.call("SET", KEYS[2], ARGV[2])
 		return 1

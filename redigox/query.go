@@ -1,4 +1,4 @@
-package redis
+package redigox
 
 import (
 	"errors"

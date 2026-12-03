@@ -8,10 +8,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gomodule/redigo/redis"
+	"github.com/gomodule/redigo/redigox"
 )
 
-var _ redis.ConnWithTimeout = (*Conn)(nil)
+var _ redigox.ConnWithTimeout = (*Conn)(nil)
 
 // Conn is a redis cluster connection. When returned by Get or Dial, it is not
 // yet bound to any node in the cluster.  Only when a call to Do, Send, Receive
@@ -25,7 +25,7 @@ var _ redis.ConnWithTimeout = (*Conn)(nil)
 //   - if Bind is called first, the node corresponding to the slot of the
 //     specified key(s) is selected
 //
-// Because Get and Dial return a redis.Conn interface, a type assertion can be
+// Because Get and Dial return a redigox.Conn interface, a type assertion can be
 // used to call Bind or ReadOnly on this concrete Conn type:
 //
 //	redisConn := cluster.Get()
@@ -44,7 +44,7 @@ type Conn struct {
 	readOnly  bool
 	boundAddr string
 	err       error
-	rc        redis.Conn
+	rc        redigox.Conn
 }
 
 // RedirError is a cluster redirection error. It indicates that the redis node
@@ -67,7 +67,7 @@ func (e *RedirError) Error() string {
 }
 
 func isRedisErr(err error, typ string) bool {
-	re, ok := err.(redis.Error)
+	re, ok := err.(redigox.Error)
 	if !ok {
 		return false
 	}
@@ -91,7 +91,7 @@ func IsCrossSlot(err error) bool {
 // ParseRedir parses err into a RedirError. If err is not a MOVED or ASK error
 // or if it is nil, it returns nil.
 func ParseRedir(err error) *RedirError {
-	re, ok := err.(redis.Error)
+	re, ok := err.(redigox.Error)
 	if !ok {
 		return nil
 	}
@@ -115,7 +115,7 @@ func ParseRedir(err error) *RedirError {
 // random node if slot is -1, iff the connection is not broken and is not
 // already bound. It returns the redis conn, true if it successfully bound to
 // this slot, or any error.
-func (c *Conn) bind(slot int) (rc redis.Conn, ok bool, err error) {
+func (c *Conn) bind(slot int) (rc redigox.Conn, ok bool, err error) {
 	c.mu.Lock()
 	rc, err = c.rc, c.err
 	if err == nil {
@@ -208,7 +208,7 @@ func (c *Conn) Do(cmd string, args ...any) (any, error) {
 // The timeout overrides the read timeout set when dialing the connection (in
 // the DialOptions of the Cluster).
 func (c *Conn) DoWithTimeout(timeout time.Duration, cmd string, args ...any) (v any, err error) {
-	// The blank command is a special redigo/redis command that flushes the
+	// The blank command is a special Redigo command that flushes the
 	// output buffer and receives all pending replies. This is used, for example,
 	// when returning a Redis connection back to the pool. If we receive the
 	// blank command, don't bind to a random node if this connection is not bound
@@ -228,7 +228,7 @@ func (c *Conn) DoWithTimeout(timeout time.Duration, cmd string, args ...any) (v 
 	}
 	if timeout < 0 {
 		v, err = rc.Do(cmd, args...)
-	} else if rcwt, ok := rc.(redis.ConnWithTimeout); ok {
+	} else if rcwt, ok := rc.(redigox.ConnWithTimeout); ok {
 		v, err = rcwt.DoWithTimeout(timeout, cmd, args...)
 	} else {
 		return nil, errors.New("redisc: connection does not support ConnWithTimeout")
@@ -273,7 +273,7 @@ func (c *Conn) ReceiveWithTimeout(timeout time.Duration) (v any, err error) {
 	}
 	if timeout < 0 {
 		v, err = rc.Receive()
-	} else if rcwt, ok := rc.(redis.ConnWithTimeout); ok {
+	} else if rcwt, ok := rc.(redigox.ConnWithTimeout); ok {
 		v, err = rcwt.ReceiveWithTimeout(timeout)
 	} else {
 		return nil, errors.New("redisc: connection does not support ConnWithTimeout")

@@ -15,10 +15,10 @@
 // The package is designed such that for simple uses, or when
 // keys have been carefully named to play well with a redis
 // cluster, a Cluster value can be used as a drop-in replacement
-// for a redis.Pool from the redigo package.
+// for a redigox.Pool from the redigo package.
 //
-// Similarly, the Conn type implements redigo's redis.Conn
-// interface (and the augmented redis.ConnWithTimeout one too),
+// Similarly, the Conn type implements redigo's redigox.Conn
+// interface (and the augmented redigox.ConnWithTimeout one too),
 // so the API to execute commands is the same -
 // in fact the redisc package uses the redigo package as its
 // only third-party dependency.
@@ -47,26 +47,26 @@
 // # Cluster
 //
 // The Cluster type manages a redis cluster and offers an
-// interface compatible with redigo's redis.Pool:
+// interface compatible with redigo's redigox.Pool:
 //
-//	Get() redis.Conn
+//	Get() redigox.Conn
 //	Close() error
 //
 // Along with some additional methods specific to a cluster:
 //
-//	Dial() (redis.Conn, error)
-//	EachNode(bool, func(string, redis.Conn) error) error
+//	Dial() (redigox.Conn, error)
+//	EachNode(bool, func(string, redigox.Conn) error) error
 //	Refresh() error
-//	Stats() map[string]redis.PoolStats
+//	Stats() map[string]redigox.PoolStats
 //
 // If the CreatePool function field is set, then a
-// redis.Pool is created to manage connections to each of the
+// redigox.Pool is created to manage connections to each of the
 // cluster's nodes. A call to Get returns a connection
 // from that pool.
 //
 // The Dial method, on the other hand, guarantees that
 // the returned connection will not be managed by a pool, even if
-// CreatePool is set. It calls redigo's redis.Dial function
+// CreatePool is set. It calls redigo's redigox.Dial function
 // to create the unpooled connection, passing along any DialOptions
 // set on the cluster. If the cluster's CreatePool field is nil,
 // Get behaves the same as Dial.
@@ -91,8 +91,8 @@
 //
 // # Connection
 //
-// The connection returned from Get or Dial is a redigo redis.Conn
-// interface (that also implements redis.ConnWithTimeout),
+// The connection returned from Get or Dial is a redigo redigox.Conn
+// interface (that also implements redigox.ConnWithTimeout),
 // with a concrete type of *Conn. In addition to the
 // interface's required methods, *Conn adds the following methods:
 //
@@ -115,7 +115,7 @@
 // otherwise an error is returned. On success, the connection is
 // bound to the node holding the slot of the specified key(s).
 //
-// Because the connection is returned as a redis.Conn interface, a
+// Because the connection is returned as a redigox.Conn interface, a
 // type assertion must be used to access the underlying *Conn and
 // to be able to call Bind:
 //
@@ -151,7 +151,7 @@
 // a pipeline of commands, some of which may have succeeded.
 //
 // However, a connection can be wrapped by a call to RetryConn, which
-// returns a redis.Conn interface where only calls to Do, Close and Err
+// returns a redigox.Conn interface where only calls to Do, Close and Err
 // can succeed. That means pipelining is not supported, and only a single
 // command can be executed at a time, but it will automatically handle
 // MOVED and ASK replies, as well as TRYAGAIN errors.
@@ -164,7 +164,7 @@
 //
 // The concurrency model is similar to that of the redigo package:
 //
-//   - Cluster methods are safe to call concurrently (like redis.Pool).
+//   - Cluster methods are safe to call concurrently (like redigox.Pool).
 //
 //   - Connections do not support concurrent calls to write methods
 //     (Send, Flush) or concurrent calls to the read method (Receive).

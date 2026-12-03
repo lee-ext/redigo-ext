@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/redis"
+	"github.com/gomodule/redigo/redigox"
 	"github.com/gomodule/redigo/redisc/redistest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -117,7 +117,7 @@ func testReadWriteFromReplica(t *testing.T, c *Cluster, replicas []string) {
 		var reply any
 		reply, err = conn2.Do("GET", "k1")
 		if err == nil {
-			got, err = redis.String(reply)
+			got, err = redigox.String(reply)
 			if err == nil && got == "a" {
 				break
 			}
@@ -215,7 +215,7 @@ func testConnReadOnlyNoReplica(t *testing.T, ports []string) {
 	assert.NoError(t, err, "SET")
 	reply, err := cc.Do("GET", "b")
 	require.NoError(t, err, "GET")
-	v, err := redis.Int64(reply)
+	v, err := redigox.Int64(reply)
 	if assert.NoError(t, err, "GET") {
 		assert.Equal(t, int64(1), v, "expected result")
 	}
@@ -230,7 +230,7 @@ func testConnReadOnlyNoReplica(t *testing.T, ports []string) {
 func testConnBind(t *testing.T, ports []string) {
 	c := &Cluster{
 		StartupNodes: ports,
-		DialOptions:  []redis.DialOption{redis.DialConnectTimeout(2 * time.Second)},
+		DialOptions:  []redigox.DialOption{redigox.DialConnectTimeout(2 * time.Second)},
 	}
 	defer func() { _ = c.Close() }()
 	require.NoError(t, c.Refresh(), "Refresh")
@@ -255,7 +255,7 @@ func testConnBind(t *testing.T, ports []string) {
 func testConnBlankDo(t *testing.T, ports []string) {
 	c := &Cluster{
 		StartupNodes: ports,
-		DialOptions:  []redis.DialOption{redis.DialConnectTimeout(2 * time.Second)},
+		DialOptions:  []redigox.DialOption{redigox.DialConnectTimeout(2 * time.Second)},
 	}
 	defer func() { _ = c.Close() }()
 	require.NoError(t, c.Refresh(), "Refresh")
@@ -276,9 +276,9 @@ func testConnBlankDo(t *testing.T, ports []string) {
 func testConnWithTimeout(t *testing.T, ports []string) {
 	c := &Cluster{
 		StartupNodes: []string{ports[0]},
-		DialOptions: []redis.DialOption{
-			redis.DialConnectTimeout(2 * time.Second),
-			redis.DialReadTimeout(time.Second),
+		DialOptions: []redigox.DialOption{
+			redigox.DialConnectTimeout(2 * time.Second),
+			redigox.DialReadTimeout(time.Second),
 		},
 	}
 	defer func() { _ = c.Close() }()
@@ -376,16 +376,16 @@ func TestConnClose(t *testing.T) {
 }
 
 func TestIsRedisError(t *testing.T) {
-	err := error(redis.Error("CROSSSLOT some message"))
+	err := error(redigox.Error("CROSSSLOT some message"))
 	assert.True(t, IsCrossSlot(err), "CrossSlot")
 	assert.False(t, IsTryAgain(err), "CrossSlot")
-	err = redis.Error("TRYAGAIN some message")
+	err = redigox.Error("TRYAGAIN some message")
 	assert.False(t, IsCrossSlot(err), "TryAgain")
 	assert.True(t, IsTryAgain(err), "TryAgain")
 	err = io.EOF
 	assert.False(t, IsCrossSlot(err), "EOF")
 	assert.False(t, IsTryAgain(err), "EOF")
-	err = redis.Error("ERR some error")
+	err = redigox.Error("ERR some error")
 	assert.False(t, IsCrossSlot(err), "ERR")
 	assert.False(t, IsTryAgain(err), "ERR")
 }

@@ -20,7 +20,7 @@ import (
 	"testing"
 
 	"github.com/gomodule/redigo/legacy/redisx"
-	"github.com/gomodule/redigo/redis"
+	"github.com/gomodule/redigo/redigox"
 	"github.com/stretchr/testify/require"
 )
 
@@ -42,7 +42,7 @@ func TestConnMux(t *testing.T) {
 	c2.Flush()
 	reply, err := c1.Receive()
 	require.NoError(t, err)
-	s, err := redis.String(reply)
+	s, err := redigox.String(reply)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestConnMux(t *testing.T) {
 	}
 	reply, err = c2.Receive()
 	require.NoError(t, err)
-	s, err = redis.String(reply)
+	s, err = redigox.String(reply)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestConnMuxClose(t *testing.T) {
 
 	reply, err := c2.Receive()
 	require.NoError(t, err)
-	s, err := redis.String(reply)
+	s, err := redigox.String(reply)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func BenchmarkConnMux(b *testing.B) {
 func BenchmarkPool(b *testing.B) {
 	b.StopTimer()
 
-	p := redis.Pool{Dial: redisx.DialTest, MaxIdle: 1}
+	p := redigox.Pool{Dial: redisx.DialTest, MaxIdle: 1}
 	defer p.Close()
 
 	// Fill the pool.
@@ -193,11 +193,11 @@ func BenchmarkConnMuxConcurrent(b *testing.B) {
 func BenchmarkPoolConcurrent(b *testing.B) {
 	b.StopTimer()
 
-	p := redis.Pool{Dial: redisx.DialTest, MaxIdle: numConcurrent}
+	p := redigox.Pool{Dial: redisx.DialTest, MaxIdle: numConcurrent}
 	defer p.Close()
 
 	// Fill the pool.
-	conns := make([]redis.Conn, numConcurrent)
+	conns := make([]redigox.Conn, numConcurrent)
 	for i := range conns {
 		c := p.Get()
 		if err := c.Err(); err != nil {

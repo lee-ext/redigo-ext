@@ -12,7 +12,7 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-package redis
+package redigox
 
 import (
 	"bytes"
@@ -51,72 +51,71 @@ var (
 // request handlers using a package level variable. The pool configuration used
 // here is an example, not a recommendation.
 //
-//  func newPool(addr string) *redis.Pool {
-//    return &redis.Pool{
-//      MaxIdle: 3,
-//      IdleTimeout: 240 * time.Second,
-//      // Dial or DialContext must be set. When both are set, DialContext takes precedence over Dial.
-//      Dial: func () (redis.Conn, error) { return redis.Dial("tcp", addr) },
-//    }
-//  }
+//	func newPool(addr string) *redigox.Pool {
+//	  return &redigox.Pool{
+//	    MaxIdle: 3,
+//	    IdleTimeout: 240 * time.Second,
+//	    // Dial or DialContext must be set. When both are set, DialContext takes precedence over Dial.
+//	    Dial: func () (redigox.Conn, error) { return redigox.Dial("tcp", addr) },
+//	  }
+//	}
 //
-//  var (
-//    pool *redis.Pool
-//    redisServer = flag.String("redisServer", ":6379", "")
-//  )
+//	var (
+//	  pool *redigox.Pool
+//	  redisServer = flag.String("redisServer", ":6379", "")
+//	)
 //
-//  func main() {
-//    flag.Parse()
-//    pool = newPool(*redisServer)
-//    ...
-//  }
+//	func main() {
+//	  flag.Parse()
+//	  pool = newPool(*redisServer)
+//	  ...
+//	}
 //
 // A request handler gets a connection from the pool and closes the connection
 // when the handler is done:
 //
-//  func serveHome(w http.ResponseWriter, r *http.Request) {
-//      conn := pool.Get()
-//      defer conn.Close()
-//      ...
-//  }
+//	func serveHome(w http.ResponseWriter, r *http.Request) {
+//	    conn := pool.Get()
+//	    defer conn.Close()
+//	    ...
+//	}
 //
 // Use the Dial function to authenticate connections with the AUTH command or
 // select a database with the SELECT command:
 //
-//  pool := &redis.Pool{
-//    // Other pool configuration not shown in this example.
-//    Dial: func () (redis.Conn, error) {
-//      c, err := redis.Dial("tcp", server)
-//      if err != nil {
-//        return nil, err
-//      }
-//      if _, err := c.Do("AUTH", password); err != nil {
-//        c.Close()
-//        return nil, err
-//      }
-//      if _, err := c.Do("SELECT", db); err != nil {
-//        c.Close()
-//        return nil, err
-//      }
-//      return c, nil
-//    },
-//  }
+//	pool := &redigox.Pool{
+//	  // Other pool configuration not shown in this example.
+//	  Dial: func () (redigox.Conn, error) {
+//	    c, err := redigox.Dial("tcp", server)
+//	    if err != nil {
+//	      return nil, err
+//	    }
+//	    if _, err := c.Do("AUTH", password); err != nil {
+//	      c.Close()
+//	      return nil, err
+//	    }
+//	    if _, err := c.Do("SELECT", db); err != nil {
+//	      c.Close()
+//	      return nil, err
+//	    }
+//	    return c, nil
+//	  },
+//	}
 //
 // Use the TestOnBorrow function to check the health of an idle connection
 // before the connection is returned to the application. This example PINGs
 // connections that have been idle more than a minute:
 //
-//  pool := &redis.Pool{
-//    // Other pool configuration not shown in this example.
-//    TestOnBorrow: func(c redis.Conn, t time.Time) error {
-//      if time.Since(t) < time.Minute {
-//        return nil
-//      }
-//      _, err := c.Do("PING")
-//      return err
-//    },
-//  }
-//
+//	pool := &redigox.Pool{
+//	  // Other pool configuration not shown in this example.
+//	  TestOnBorrow: func(c redigox.Conn, t time.Time) error {
+//	    if time.Since(t) < time.Minute {
+//	      return nil
+//	    }
+//	    _, err := c.Do("PING")
+//	    return err
+//	  },
+//	}
 type Pool struct {
 	// Dial is an application supplied function for creating and configuring a
 	// connection.
@@ -620,9 +619,9 @@ func (ec errorConn) DoWithTimeout(time.Duration, string, ...any) (any, error) {
 	return nil, ec.err
 }
 func (ec errorConn) Send(string, ...any) error                     { return ec.err }
-func (ec errorConn) Err() error                                            { return ec.err }
-func (ec errorConn) Close() error                                          { return nil }
-func (ec errorConn) Flush() error                                          { return ec.err }
+func (ec errorConn) Err() error                                    { return ec.err }
+func (ec errorConn) Close() error                                  { return nil }
+func (ec errorConn) Flush() error                                  { return ec.err }
 func (ec errorConn) Receive() (any, error)                         { return nil, ec.err }
 func (ec errorConn) ReceiveContext(context.Context) (any, error)   { return nil, ec.err }
 func (ec errorConn) ReceiveWithTimeout(time.Duration) (any, error) { return nil, ec.err }

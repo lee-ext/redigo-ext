@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/redis"
+	"github.com/gomodule/redigo/redigox"
 	"github.com/gomodule/redigo/redisc/redistest"
 	"github.com/gomodule/redigo/redisc/redistest/resp"
 	"github.com/stretchr/testify/assert"
@@ -204,7 +204,7 @@ func TestRetryConnErrs(t *testing.T) {
 func testRetryConnTooManyAttempts(t *testing.T, ports []string) {
 	c := &Cluster{
 		StartupNodes: ports,
-		DialOptions:  []redis.DialOption{redis.DialConnectTimeout(2 * time.Second)},
+		DialOptions:  []redigox.DialOption{redigox.DialConnectTimeout(2 * time.Second)},
 	}
 	defer func() { _ = c.Close() }()
 
@@ -228,7 +228,7 @@ func testRetryConnTooManyAttempts(t *testing.T, ports []string) {
 func testRetryConnMoved(t *testing.T, ports []string) {
 	c := &Cluster{
 		StartupNodes: ports,
-		DialOptions:  []redis.DialOption{redis.DialConnectTimeout(2 * time.Second)},
+		DialOptions:  []redigox.DialOption{redigox.DialConnectTimeout(2 * time.Second)},
 	}
 	defer func() { _ = c.Close() }()
 
@@ -278,7 +278,7 @@ func testRetryConnMoved(t *testing.T, ports []string) {
 
 	reply, err := rc.Do("GET", "b")
 	require.NoError(t, err, "GET b")
-	v, err := redis.String(reply)
+	v, err := redigox.String(reply)
 	if assert.NoError(t, err, "GET b") {
 		assert.Equal(t, "x", v, "GET value")
 	}
@@ -289,7 +289,7 @@ func testRetryConnTriggerRefreshes(t *testing.T, ports []string) {
 	done := make(chan bool, 1)
 	c := &Cluster{
 		StartupNodes: []string{ports[0]},
-		DialOptions:  []redis.DialOption{redis.DialConnectTimeout(2 * time.Second)},
+		DialOptions:  []redigox.DialOption{redigox.DialConnectTimeout(2 * time.Second)},
 		CreatePool:   createPool,
 		LayoutRefresh: func(old, new [HashSlots][]string) {
 			atomic.AddInt64(&count, 1)
@@ -322,19 +322,19 @@ func testRetryConnTriggerRefreshes(t *testing.T, ports []string) {
 
 	reply, err := conn.Do("GET", "a")
 	require.NoError(t, err, "GET a")
-	v, err := redis.Int64(reply)
+	v, err := redigox.Int64(reply)
 	if assert.NoError(t, err, "GET a") {
 		assert.Equal(t, int64(2), v)
 	}
 	reply, err = conn.Do("GET", "b")
 	require.NoError(t, err, "GET b")
-	v, err = redis.Int64(reply)
+	v, err = redigox.Int64(reply)
 	if assert.NoError(t, err, "GET b") {
 		assert.Equal(t, int64(3), v)
 	}
 	reply, err = conn.Do("GET", "abc")
 	require.NoError(t, err, "GET abc")
-	v, err = redis.Int64(reply)
+	v, err = redigox.Int64(reply)
 	if assert.NoError(t, err, "GET abc") {
 		assert.Equal(t, int64(4), v)
 	}
@@ -358,12 +358,12 @@ func testRetryConnTriggerRefreshes(t *testing.T, ports []string) {
 
 	// verify the connections count from the servers
 	var clients int
-	err = c.EachNode(false, func(addr string, conn redis.Conn) error {
+	err = c.EachNode(false, func(addr string, conn redigox.Conn) error {
 		reply, err := conn.Do("CLIENT", "LIST", "TYPE", "normal")
 		if err != nil {
 			return err
 		}
-		s, err := redis.String(reply)
+		s, err := redigox.String(reply)
 		if err != nil {
 			return err
 		}

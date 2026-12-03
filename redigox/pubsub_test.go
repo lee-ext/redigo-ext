@@ -12,7 +12,7 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-package redis_test
+package redigox_test
 
 import (
 	"context"
@@ -20,37 +20,37 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/redis"
+	"github.com/gomodule/redigo/redigox"
 	"github.com/stretchr/testify/require"
 )
 
 func TestPushed(t *testing.T) {
-	pc, err := redis.DialDefaultServer()
+	pc, err := redigox.DialDefaultServer()
 	require.NoError(t, err)
 	defer pc.Close()
 
-	sc, err := redis.DialDefaultServer()
+	sc, err := redigox.DialDefaultServer()
 	require.NoError(t, err)
 	defer sc.Close()
 
-	c := redis.PubSubConn{Conn: sc}
+	c := redigox.PubSubConn{Conn: sc}
 
 	require.NoError(t, c.Subscribe("c1"))
-	require.Equal(t, redis.Subscription{Kind: "subscribe", Channel: "c1", Count: 1}, c.Receive())
+	require.Equal(t, redigox.Subscription{Kind: "subscribe", Channel: "c1", Count: 1}, c.Receive())
 	require.NoError(t, c.Subscribe("c2"))
-	require.Equal(t, redis.Subscription{Kind: "subscribe", Channel: "c2", Count: 2}, c.Receive())
+	require.Equal(t, redigox.Subscription{Kind: "subscribe", Channel: "c2", Count: 2}, c.Receive())
 	require.NoError(t, c.PSubscribe("p1"))
-	require.Equal(t, redis.Subscription{Kind: "psubscribe", Channel: "p1", Count: 3}, c.Receive())
+	require.Equal(t, redigox.Subscription{Kind: "psubscribe", Channel: "p1", Count: 3}, c.Receive())
 	require.NoError(t, c.PSubscribe("p2"))
-	require.Equal(t, redis.Subscription{Kind: "psubscribe", Channel: "p2", Count: 4}, c.Receive())
+	require.Equal(t, redigox.Subscription{Kind: "psubscribe", Channel: "p2", Count: 4}, c.Receive())
 	require.NoError(t, c.PUnsubscribe())
 
 	// Response can return in any order.
 	v := c.Receive()
-	require.IsType(t, redis.Subscription{}, v)
-	u := v.(redis.Subscription)
-	expected1 := redis.Subscription{Kind: "punsubscribe", Channel: "p1", Count: 3}
-	expected2 := redis.Subscription{Kind: "punsubscribe", Channel: "p2", Count: 2}
+	require.IsType(t, redigox.Subscription{}, v)
+	u := v.(redigox.Subscription)
+	expected1 := redigox.Subscription{Kind: "punsubscribe", Channel: "p1", Count: 3}
+	expected2 := redigox.Subscription{Kind: "punsubscribe", Channel: "p2", Count: 2}
 	if u.Channel == "p2" {
 		// Order reversed.
 		expected1.Channel = "p2"
@@ -61,33 +61,33 @@ func TestPushed(t *testing.T) {
 
 	_, err = pc.Do("PUBLISH", "c1", "hello")
 	require.NoError(t, err)
-	require.Equal(t, redis.Message{Channel: "c1", Data: []byte("hello")}, c.Receive())
+	require.Equal(t, redigox.Message{Channel: "c1", Data: []byte("hello")}, c.Receive())
 
 	require.NoError(t, c.Ping("hello"))
-	require.Equal(t, redis.Pong{Data: "hello"}, c.Receive())
+	require.Equal(t, redigox.Pong{Data: "hello"}, c.Receive())
 
 	require.NoError(t, c.Conn.Send("PING"))
 	c.Conn.Flush()
-	require.Equal(t, redis.Pong{}, c.Receive())
+	require.Equal(t, redigox.Pong{}, c.Receive())
 
 	require.NoError(t, c.Ping("timeout"))
 	got := c.ReceiveWithTimeout(time.Minute)
-	if want := (redis.Pong{Data: "timeout"}); want != got {
+	if want := (redigox.Pong{Data: "timeout"}); want != got {
 		t.Errorf("recv /w timeout got %v, want %v", got, want)
 	}
 }
 
 func TestPubSubReceiveContext(t *testing.T) {
-	sc, err := redis.DialDefaultServer()
+	sc, err := redigox.DialDefaultServer()
 	if err != nil {
 		t.Fatalf("error connection to database, %v", err)
 	}
 	defer sc.Close()
 
-	c := redis.PubSubConn{Conn: sc}
+	c := redigox.PubSubConn{Conn: sc}
 
 	require.NoError(t, c.Subscribe("c1"))
-	require.Equal(t, redis.Subscription{Kind: "subscribe", Channel: "c1", Count: 1}, c.Receive())
+	require.Equal(t, redigox.Subscription{Kind: "subscribe", Channel: "c1", Count: 1}, c.Receive())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

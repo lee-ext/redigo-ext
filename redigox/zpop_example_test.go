@@ -12,16 +12,16 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-package redis_test
+package redigox_test
 
 import (
 	"fmt"
 
-	"github.com/gomodule/redigo/redis"
+	"github.com/gomodule/redigo/redigox"
 )
 
 // zpop pops a value from the ZSET key using WATCH/MULTI/EXEC commands.
-func zpop(c redis.Conn, key string) (result string, err error) {
+func zpop(c redigox.Conn, key string) (result string, err error) {
 
 	defer func() {
 		// Return connection to normal state on error.
@@ -36,12 +36,12 @@ func zpop(c redis.Conn, key string) (result string, err error) {
 			return "", err
 		}
 
-		members, _, err := redis.WrapConn(c).Cmd("ZRANGE", key, 0, 0).QuerySlice[string]()
+		members, _, err := redigox.WrapConn(c).Cmd("ZRANGE", key, 0, 0).QuerySlice[string]()
 		if err != nil {
 			return "", err
 		}
 		if len(members) != 1 {
-			return "", redis.ErrNil
+			return "", redigox.ErrNil
 		}
 
 		if err = c.Send("MULTI"); err != nil {
@@ -65,7 +65,7 @@ func zpop(c redis.Conn, key string) (result string, err error) {
 }
 
 // zpopScript pops a value from a ZSET.
-var zpopScript = redis.NewScript(1, `
+var zpopScript = redigox.NewScript(1, `
     local r = redis.call('ZRANGE', KEYS[1], 0, 0)
     if r ~= nil then
         r = r[1]
@@ -114,7 +114,7 @@ func Example_zpop() {
 		fmt.Println(err)
 		return
 	}
-	v, err = redis.String(reply)
+	v, err = redigox.String(reply)
 	if err != nil {
 		fmt.Println(err)
 		return

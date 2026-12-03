@@ -12,7 +12,7 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-package redis_test
+package redigox_test
 
 import (
 	"fmt"
@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/redis"
+	"github.com/gomodule/redigo/redigox"
 	"github.com/stretchr/testify/require"
 )
 
@@ -100,9 +100,9 @@ var scanConversionTests = []struct {
 	{[]any{nil, "2"}, []any{nil, "2"}},
 	{[]any{nil, []byte("2")}, [][]byte{nil, []byte("2")}},
 
-	{[]any{redis.Error("e1")}, []any{redis.Error("e1")}},
-	{[]any{redis.Error("e2")}, [][]byte{[]byte("e2")}},
-	{[]any{redis.Error("e3")}, []string{"e3"}},
+	{[]any{redigox.Error("e1")}, []any{redigox.Error("e1")}},
+	{[]any{redigox.Error("e2")}, [][]byte{[]byte("e2")}},
+	{[]any{redigox.Error("e3")}, []string{"e3"}},
 
 	{"1m", durationScan{Duration: time.Minute}},
 	{[]byte("1m"), durationScan{Duration: time.Minute}},
@@ -115,7 +115,7 @@ func TestScanConversion(t *testing.T) {
 	for _, tt := range scanConversionTests {
 		values := []any{tt.src}
 		dest := reflect.New(reflect.TypeOf(tt.dest))
-		_, err := redis.Scan(values, dest.Interface())
+		_, err := redigox.Scan(values, dest.Interface())
 		if err != nil {
 			t.Errorf("Scan(%v) returned error %v", tt, err)
 			continue
@@ -135,8 +135,8 @@ var scanConversionErrorTests = []struct {
 	{[]byte("-1"), byte(0)},
 	{int64(-1), byte(0)},
 	{[]byte("junk"), false},
-	{redis.Error("blah"), false},
-	{redis.Error("blah"), durationScan{Duration: time.Minute}},
+	{redigox.Error("blah"), false},
+	{redigox.Error("blah"), durationScan{Duration: time.Minute}},
 	{"invalid", durationScan{Duration: time.Minute}},
 }
 
@@ -144,7 +144,7 @@ func TestScanConversionError(t *testing.T) {
 	for _, tt := range scanConversionErrorTests {
 		values := []any{tt.src}
 		dest := reflect.New(reflect.TypeOf(tt.dest))
-		_, err := redis.Scan(values, dest.Interface())
+		_, err := redigox.Scan(values, dest.Interface())
 		if err == nil {
 			t.Errorf("Scan(%v) did not return error", tt)
 		}
@@ -191,7 +191,7 @@ func ExampleScan() {
 		fmt.Println(err)
 		return
 	}
-	values, err := redis.Values(reply)
+	values, err := redigox.Values(reply)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -200,7 +200,7 @@ func ExampleScan() {
 	for len(values) > 0 {
 		var title string
 		rating := -1 // initialize to illegal value to detect nil.
-		values, err = redis.Scan(values, &title, &rating)
+		values, err = redigox.Scan(values, &title, &rating)
 		if err != nil {
 			fmt.Println(err)
 			return
@@ -325,7 +325,7 @@ func TestScanStruct(t *testing.T) {
 			}
 
 			value := reflect.New(reflect.ValueOf(tt.expected).Type().Elem()).Interface()
-			err := redis.ScanStruct(reply, value)
+			err := redigox.ScanStruct(reply, value)
 			require.NoError(t, err)
 			require.Equal(t, tt.expected, value)
 		})
@@ -343,7 +343,7 @@ func TestScanStructStringKeys(t *testing.T) {
 	}
 
 	value := reflect.New(reflect.ValueOf(expected).Type().Elem()).Interface()
-	err := redis.ScanStruct(reply, value)
+	err := redigox.ScanStruct(reply, value)
 	require.NoError(t, err)
 	require.Equal(t, expected, value)
 }
@@ -351,7 +351,7 @@ func TestScanStructStringKeys(t *testing.T) {
 func TestBadScanStructArgs(t *testing.T) {
 	x := []any{"A", "b"}
 	test := func(v any) {
-		if err := redis.ScanStruct(x, v); err == nil {
+		if err := redigox.ScanStruct(x, v); err == nil {
 			t.Errorf("Expect error for ScanStruct(%T, %T)", x, v)
 		}
 	}
@@ -378,7 +378,7 @@ func (ss *sliceScanner) RedisScan(s any) error {
 	if !ok {
 		return fmt.Errorf("invalid type %T", s)
 	}
-	return redis.ScanStruct(v, ss)
+	return redigox.ScanStruct(v, ss)
 }
 
 var scanSliceTests = []struct {
@@ -466,7 +466,7 @@ func TestScanSlice(t *testing.T) {
 			typ := reflect.ValueOf(tt.dest).Type()
 			dest := reflect.New(typ)
 
-			err := redis.ScanSlice(tt.src, dest.Interface(), tt.fieldNames...)
+			err := redigox.ScanSlice(tt.src, dest.Interface(), tt.fieldNames...)
 			if tt.ok != (err == nil) {
 				t.Fatalf("ScanSlice(%v, []%s, %v) returned error %v", tt.src, typ, tt.fieldNames, err)
 			}
@@ -517,7 +517,7 @@ func ExampleScanSlice() {
 		fmt.Println(err)
 		return
 	}
-	values, err := redis.Values(reply)
+	values, err := redigox.Values(reply)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -527,7 +527,7 @@ func ExampleScanSlice() {
 		Title  string
 		Rating int
 	}
-	if err := redis.ScanSlice(values, &albums); err != nil {
+	if err := redigox.ScanSlice(values, &albums); err != nil {
 		fmt.Println(err)
 		return
 	}
@@ -566,13 +566,13 @@ type Edpr2 struct {
 
 var argsTests = []struct {
 	title    string
-	fn       func() redis.Args
-	expected redis.Args
+	fn       func() redigox.Args
+	expected redigox.Args
 	panics   bool
 }{
 	{"struct-ptr",
-		func() redis.Args {
-			return redis.Args{}.AddFlat(&struct {
+		func() redigox.Args {
+			return redigox.Args{}.AddFlat(&struct {
 				I     int               `redis:"i"`
 				U     uint              `redis:"u"`
 				S     string            `redis:"s"`
@@ -587,58 +587,58 @@ var argsTests = []struct {
 				-1234, 5678, "hello", []byte("world"), map[string]string{"hello": "world"}, true, false, &boolTrue, nil, &int5,
 			})
 		},
-		redis.Args{"i", int(-1234), "u", uint(5678), "s", "hello", "p", []byte("world"), "m", map[string]string{"hello": "world"}, "Bt", true, "Bf", false, "PtrB", true, "PtrI2", 5},
+		redigox.Args{"i", int(-1234), "u", uint(5678), "s", "hello", "p", []byte("world"), "m", map[string]string{"hello": "world"}, "Bt", true, "Bf", false, "PtrB", true, "PtrI2", 5},
 		false,
 	},
 	{"struct",
-		func() redis.Args {
-			return redis.Args{}.AddFlat(struct{ I int }{123})
+		func() redigox.Args {
+			return redigox.Args{}.AddFlat(struct{ I int }{123})
 		},
-		redis.Args{"I", 123},
+		redigox.Args{"I", 123},
 		false,
 	},
 	{"struct-with-RedisArg-direct",
-		func() redis.Args {
-			return redis.Args{}.AddFlat(struct{ T CustomTime }{CustomTime{Time: time.Unix(1573231058, 0)}})
+		func() redigox.Args {
+			return redigox.Args{}.AddFlat(struct{ T CustomTime }{CustomTime{Time: time.Unix(1573231058, 0)}})
 		},
-		redis.Args{"T", int64(1573231058)},
+		redigox.Args{"T", int64(1573231058)},
 		false,
 	},
 	{"struct-with-RedisArg-direct-ptr",
-		func() redis.Args {
-			return redis.Args{}.AddFlat(struct{ T *CustomTime }{&CustomTime{Time: time.Unix(1573231058, 0)}})
+		func() redigox.Args {
+			return redigox.Args{}.AddFlat(struct{ T *CustomTime }{&CustomTime{Time: time.Unix(1573231058, 0)}})
 		},
-		redis.Args{"T", int64(1573231058)},
+		redigox.Args{"T", int64(1573231058)},
 		false,
 	},
 	{"struct-with-RedisArg-ptr",
-		func() redis.Args {
-			return redis.Args{}.AddFlat(struct{ T *CustomTimePtr }{&CustomTimePtr{Time: time.Unix(1573231058, 0)}})
+		func() redigox.Args {
+			return redigox.Args{}.AddFlat(struct{ T *CustomTimePtr }{&CustomTimePtr{Time: time.Unix(1573231058, 0)}})
 		},
-		redis.Args{"T", int64(1573231058)},
+		redigox.Args{"T", int64(1573231058)},
 		false,
 	},
 	{"slice",
-		func() redis.Args {
-			return redis.Args{}.Add(1).AddFlat([]string{"a", "b", "c"}).Add(2)
+		func() redigox.Args {
+			return redigox.Args{}.Add(1).AddFlat([]string{"a", "b", "c"}).Add(2)
 		},
-		redis.Args{1, "a", "b", "c", 2},
+		redigox.Args{1, "a", "b", "c", 2},
 		false,
 	},
 	{"struct-omitempty",
-		func() redis.Args {
-			return redis.Args{}.AddFlat(&struct {
+		func() redigox.Args {
+			return redigox.Args{}.AddFlat(&struct {
 				Sdp *durationArg `redis:"Sdp,omitempty"`
 			}{
 				nil,
 			})
 		},
-		redis.Args{},
+		redigox.Args{},
 		false,
 	},
 	{"struct-anonymous",
-		func() redis.Args {
-			return redis.Args{}.AddFlat(struct {
+		func() redigox.Args {
+			return redigox.Args{}.AddFlat(struct {
 				Ed
 				*Edp
 			}{
@@ -646,36 +646,36 @@ var argsTests = []struct {
 				&Edp{EdpI: 3},
 			})
 		},
-		redis.Args{"edi", 2, "edpi", 3},
+		redigox.Args{"edi", 2, "edpi", 3},
 		false,
 	},
 	{"struct-anonymous-nil",
-		func() redis.Args {
-			return redis.Args{}.AddFlat(struct {
+		func() redigox.Args {
+			return redigox.Args{}.AddFlat(struct {
 				Ed
 				*Edp
 			}{
 				Ed: Ed{EdI: 2},
 			})
 		},
-		redis.Args{"edi", 2},
+		redigox.Args{"edi", 2},
 		false,
 	},
 	{"struct-anonymous-multi-nil-early",
-		func() redis.Args {
-			return redis.Args{}.AddFlat(struct {
+		func() redigox.Args {
+			return redigox.Args{}.AddFlat(struct {
 				Ed
 				*Ed2
 			}{
 				Ed: Ed{EdI: 2},
 			})
 		},
-		redis.Args{"edi", 2},
+		redigox.Args{"edi", 2},
 		false,
 	},
 	{"struct-anonymous-multi-nil-late",
-		func() redis.Args {
-			return redis.Args{}.AddFlat(struct {
+		func() redigox.Args {
+			return redigox.Args{}.AddFlat(struct {
 				Ed
 				*Ed2
 			}{
@@ -688,12 +688,12 @@ var argsTests = []struct {
 				},
 			})
 		},
-		redis.Args{"edi", 2, "ed2i", 3, "edp2i", 4},
+		redigox.Args{"edi", 2, "ed2i", 3, "edp2i", 4},
 		false,
 	},
 	{"struct-recursive-ptr",
-		func() redis.Args {
-			return redis.Args{}.AddFlat(struct {
+		func() redigox.Args {
+			return redigox.Args{}.AddFlat(struct {
 				Edpr1
 			}{
 				Edpr1: Edpr1{
@@ -707,7 +707,7 @@ var argsTests = []struct {
 				},
 			})
 		},
-		redis.Args{},
+		redigox.Args{},
 		true,
 	},
 }
@@ -795,7 +795,7 @@ func TestScanPtrRedisScan(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := redis.Scan(tc.src, &tc.dest.Inner)
+			_, err := redigox.Scan(tc.src, &tc.dest.Inner)
 			require.NoError(t, err)
 			require.Equal(t, tc.expected, tc.dest)
 		})
@@ -820,7 +820,7 @@ func ExampleArgs() {
 	p1.Author = "Gary"
 	p1.Body = "Hello"
 
-	if _, err := c.Do("HMSET", redis.Args{}.Add("id1").AddFlat(&p1)...); err != nil {
+	if _, err := c.Do("HMSET", redigox.Args{}.Add("id1").AddFlat(&p1)...); err != nil {
 		fmt.Println(err)
 		return
 	}
@@ -831,7 +831,7 @@ func ExampleArgs() {
 		"body":   "Map",
 	}
 
-	if _, err := c.Do("HMSET", redis.Args{}.Add("id2").AddFlat(m)...); err != nil {
+	if _, err := c.Do("HMSET", redigox.Args{}.Add("id2").AddFlat(m)...); err != nil {
 		fmt.Println(err)
 		return
 	}
@@ -843,13 +843,13 @@ func ExampleArgs() {
 			fmt.Println(err)
 			return
 		}
-		v, err := redis.Values(reply)
+		v, err := redigox.Values(reply)
 		if err != nil {
 			fmt.Println(err)
 			return
 		}
 
-		if err := redis.ScanStruct(v, &p2); err != nil {
+		if err := redigox.ScanStruct(v, &p2); err != nil {
 			fmt.Println(err)
 			return
 		}

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/redis"
+	"github.com/gomodule/redigo/redigox"
 	"github.com/stretchr/testify/require"
 )
 
@@ -139,7 +139,7 @@ func StartCluster(t testing.TB, w io.Writer) (func(), []string) {
 }
 
 func joinCluster(t testing.TB, nodePort, clusterPort string) {
-	conn, err := redis.Dial("tcp", ":"+nodePort)
+	conn, err := redigox.Dial("tcp", ":"+nodePort)
 	require.NoError(t, err, "Dial to node")
 	defer func() { _ = conn.Close() }()
 
@@ -153,13 +153,13 @@ func getClusterNodeIDs(t testing.TB, ports ...string) map[string]string {
 		return nil
 	}
 
-	conn, err := redis.Dial("tcp", ":"+ports[0])
+	conn, err := redigox.Dial("tcp", ":"+ports[0])
 	require.NoError(t, err, "Dial to node")
 	defer func() { _ = conn.Close() }()
 
 	reply, err := conn.Do("CLUSTER", "NODES")
 	require.NoError(t, err, "CLUSTER NODES")
-	nodes, err := redis.String(reply)
+	nodes, err := redigox.String(reply)
 	require.NoError(t, err, "CLUSTER NODES")
 
 	mapping := make(map[string]string)
@@ -179,7 +179,7 @@ func getClusterNodeIDs(t testing.TB, ports ...string) map[string]string {
 }
 
 func setupReplica(t testing.TB, replicaPort, masterID string) {
-	conn, err := redis.Dial("tcp", ":"+replicaPort)
+	conn, err := redigox.Dial("tcp", ":"+replicaPort)
 	require.NoError(t, err, "Dial to replica node")
 	defer func() { _ = conn.Close() }()
 
@@ -188,11 +188,11 @@ func setupReplica(t testing.TB, replicaPort, masterID string) {
 }
 
 func setupClusterNode(t testing.TB, port string, start, count int) {
-	conn, err := redis.Dial("tcp", ":"+port)
+	conn, err := redigox.Dial("tcp", ":"+port)
 	require.NoError(t, err, "Dial to cluster node")
 	defer func() { _ = conn.Close() }()
 
-	args := redis.Args{"ADDSLOTS"}
+	args := redigox.Args{"ADDSLOTS"}
 	for i := start; i < start+count; i++ {
 		args = args.Add(i)
 	}
@@ -205,19 +205,19 @@ func waitForReplicas(t testing.TB, timeout time.Duration, ports ...string) bool 
 	deadline := time.Now().Add(timeout)
 
 	for _, port := range ports {
-		conn, err := redis.Dial("tcp", ":"+port)
+		conn, err := redigox.Dial("tcp", ":"+port)
 		require.NoError(t, err, "Dial")
 
 		ready := false
 		for time.Now().Before(deadline) {
 			reply, err := conn.Do("CLUSTER", "SLOTS")
 			require.NoError(t, err, "CLUSTER SLOTS")
-			slots, err := redis.Values(reply)
+			slots, err := redigox.Values(reply)
 			require.NoError(t, err, "CLUSTER SLOTS")
 
 			withReplica := 0
 			for _, slot := range slots {
-				entry, err := redis.Values(slot)
+				entry, err := redigox.Values(slot)
 				require.NoError(t, err, "CLUSTER SLOTS entry")
 				// Each entry has a start slot, end slot, master and replica.
 				if len(entry) == 4 {
@@ -244,13 +244,13 @@ func waitForCluster(t testing.TB, timeout time.Duration, ports ...string) bool {
 	deadline := time.Now().Add(timeout)
 
 	for _, port := range ports {
-		conn, err := redis.Dial("tcp", ":"+port)
+		conn, err := redigox.Dial("tcp", ":"+port)
 		require.NoError(t, err, "Dial")
 
 		for time.Now().Before(deadline) {
 			reply, err := conn.Do("CLUSTER", "INFO")
 			require.NoError(t, err, "CLUSTER INFO")
-			vals, err := redis.Bytes(reply)
+			vals, err := redigox.Bytes(reply)
 			require.NoError(t, err, "CLUSTER INFO")
 			if bytes.Contains(vals, []byte("cluster_state:ok")) {
 				break

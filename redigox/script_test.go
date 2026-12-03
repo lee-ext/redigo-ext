@@ -18,94 +18,57 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
-	"reflect"
 	"testing"
-	"time"
 
 	"github.com/gomodule/redigo/redigox"
 	"github.com/stretchr/testify/require"
 )
 
-var (
-	// These variables are declared at package level to remove distracting
-	// details from the examples.
-	c     redigox.Conn
-	reply any
-	err   error
-)
-
 func ExampleScript() {
-	// Initialize a package-level variable with a script.
-	var getScript = redigox.NewScript(1, `return redis.call('get', KEYS[1])`)
+	script := redigox.NewScript(1, `return redis.call('get', KEYS[1])`)
+	raw, err := redigox.Dial("tcp", "127.0.0.1:6379")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	conn := redigox.WrapQueryConn(raw)
+	defer conn.Close()
 
-	// In a function, use the script Do method to evaluate the script. The Do
-	// method optimistically uses the EVALSHA command. If the script is not
-	// loaded, then the Do method falls back to the EVAL command.
-	reply, err = getScript.Do(c, "foo")
+	value, present, err := conn.Eval(script, "foo").Get[string]()
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	if present {
+		fmt.Println(value)
+	}
 }
 
 func TestScript(t *testing.T) {
-	c, err := redigox.DialDefaultServer()
-	if err != nil {
-		t.Fatalf("error connection to database, %v", err)
-	}
-	defer c.Close()
+	raw, err := redigox.DialDefaultServer()
+	require.NoError(t, err)
+	conn := redigox.WrapQueryConn(raw)
+	defer conn.Close()
 
-	// To test fall back in Do, we make script unique by adding comment with current time.
-	script := fmt.Sprintf("--%d\nreturn {KEYS[1],KEYS[2],ARGV[1],ARGV[2]}", time.Now().UnixNano())
-	s := redigox.NewScript(2, script)
-	reply := []any{[]byte("key1"), []byte("key2"), []byte("arg1"), []byte("arg2")}
+	script := redigox.NewScript(2, "--"+rand.Text()+"\nreturn {KEYS[1], KEYS[2], ARGV[1], ARGV[2]}")
+	args := []any{"key1", "key2", "arg1", "arg2"}
+	want := []string{"key1", "key2", "arg1", "arg2"}
 
-	v, err := s.Do(c, "key1", "key2", "arg1", "arg2")
-	if err != nil {
-		t.Errorf("s.Do(c, ...) returned %v", err)
-	}
+	values, present, err := conn.Eval(script, args...).GetSlice[string]()
+	require.NoError(t, err)
+	require.Equal(t, want, values)
+	require.Equal(t, []bool{true, true, true, true}, present)
 
-	if !reflect.DeepEqual(v, reply) {
-		t.Errorf("s.Do(c, ..); = %v, want %v", v, reply)
+	require.NoError(t, script.Load(raw))
+	require.NoError(t, script.SendHash(raw, args...))
+	require.NoError(t, script.Send(raw, args...))
+	require.NoError(t, conn.Flush())
+	for range 2 {
+		values, present, err = conn.Receive().GetSlice[string]()
+		require.NoError(t, err)
+		require.Equal(t, want, values)
+		require.Equal(t, []bool{true, true, true, true}, present)
 	}
-
-	err = s.Load(c)
-	if err != nil {
-		t.Errorf("s.Load(c) returned %v", err)
-	}
-
-	err = s.SendHash(c, "key1", "key2", "arg1", "arg2")
-	if err != nil {
-		t.Errorf("s.SendHash(c, ...) returned %v", err)
-	}
-
-	err = c.Flush()
-	if err != nil {
-		t.Errorf("c.Flush() returned %v", err)
-	}
-
-	v, err = c.Receive()
-	if err != nil {
-		t.Errorf("s.Recieve() returned %v", err)
-	}
-	if !reflect.DeepEqual(v, reply) {
-		t.Errorf("s.SendHash(c, ..); c.Receive() = %v, want %v", v, reply)
-	}
-
-	err = s.Send(c, "key1", "key2", "arg1", "arg2")
-	if err != nil {
-		t.Errorf("s.Send(c, ...) returned %v", err)
-	}
-
-	err = c.Flush()
-	if err != nil {
-		t.Errorf("c.Flush() returned %v", err)
-	}
-
-	v, err = c.Receive()
-	if err != nil {
-		t.Errorf("s.Recieve() returned %v", err)
-	}
-	if !reflect.DeepEqual(v, reply) {
-		t.Errorf("s.Send(c, ..); c.Receive() = %v, want %v", v, reply)
-	}
-
 }
 
 func TestEval(t *testing.T) {

@@ -109,17 +109,14 @@ func Example_zpop() {
 
 	// Pop using a script.
 
-	reply, err := zpopScript.Do(c, "zset")
+	value, present, err := redigox.WrapQueryConn(c).Eval(zpopScript, "zset").Get[string]()
 	if err != nil {
 		fmt.Println(err)
 		return
 	}
-	v, err = redigox.String(reply)
-	if err != nil {
-		fmt.Println(err)
-		return
+	if present {
+		fmt.Println(value)
 	}
-	fmt.Println(v)
 
 	// Output:
 	// red

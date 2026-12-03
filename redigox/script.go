@@ -30,6 +30,8 @@ type Script struct {
 	hash     string
 }
 
+var errNilScript = errors.New("redigox: nil script")
+
 // NewScript returns a new script object. If keyCount is greater than or equal
 // to zero, then the count is automatically inserted in the EVAL command
 // argument list. If keyCount is negative, pass the count before the keys and
@@ -54,53 +56,49 @@ func (s *Script) Hash() string {
 }
 
 // Eval executes a Lua script and returns its reply for typed queries.
+// It tries EVALSHA first and falls back to EVAL on a NOSCRIPT reply.
 func (q QueryConn) Eval(script *Script, keysAndArgs ...any) Result {
-	return receivedResult(script.Do(q.c, keysAndArgs...))
+	if q.c == nil {
+		return Result{value: errNoConn}
+	}
+	if script == nil {
+		return Result{value: errNilScript}
+	}
+	reply, err := q.c.Do("EVALSHA", script.args(script.hash, keysAndArgs)...)
+	if err != nil && strings.HasPrefix(err.Error(), "NOSCRIPT ") {
+		return receivedResult(q.c.Do("EVAL", script.args(script.src, keysAndArgs)...))
+	}
+	return receivedResult(reply, err)
 }
 
 // EvalWithContext is like Eval with cancellation.
 func (q QueryConn) EvalWithContext(ctx context.Context, script *Script, keysAndArgs ...any) Result {
-	return receivedResult(script.DoContext(ctx, q.c, keysAndArgs...))
-}
-
-// DoContext is like Do with cancellation.
-func (s *Script) DoContext(ctx context.Context, c Conn, keysAndArgs ...any) (any, error) {
-	if c == nil {
-		return nil, errNoConn
+	if q.c == nil {
+		return Result{value: errNoConn}
 	}
-	return s.eval(func(command string, args ...any) (any, error) {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		return DoContext(c, ctx, command, args...)
-	}, keysAndArgs)
-}
-
-// Do evaluates the script. Under the covers, Do optimistically evaluates the
-// script using the EVALSHA command. If the command fails because the script is
-// not loaded, then Do evaluates the script using the EVAL command (thus
-// causing the script to load).
-func (s *Script) Do(c Conn, keysAndArgs ...any) (any, error) {
-	if c == nil {
-		return nil, errNoConn
+	if script == nil {
+		return Result{value: errNilScript}
 	}
-	return s.eval(c.Do, keysAndArgs)
-}
-
-func (s *Script) eval(do func(string, ...any) (any, error), keysAndArgs []any) (any, error) {
-	if s == nil {
-		return nil, errors.New("redigox: nil script")
+	if err := ctx.Err(); err != nil {
+		return Result{value: err}
 	}
-	reply, err := do("EVALSHA", s.args(s.hash, keysAndArgs)...)
-	if err != nil && strings.HasPrefix(err.Error(), "NOSCRIPT ") {
-		return do("EVAL", s.args(s.src, keysAndArgs)...)
+	conn, ok := q.c.(ConnWithContext)
+	if !ok {
+		return Result{value: errContextNotSupported}
 	}
-	return reply, err
+	reply, err := conn.DoContext(ctx, "EVALSHA", script.args(script.hash, keysAndArgs)...)
+	if err == nil || !strings.HasPrefix(err.Error(), "NOSCRIPT ") {
+		return receivedResult(reply, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return Result{value: err}
+	}
+	return receivedResult(conn.DoContext(ctx, "EVAL", script.args(script.src, keysAndArgs)...))
 }
 
 // SendHash evaluates the script without waiting for the reply. The script is
 // evaluated with the EVALSHA command. The application must ensure that the
-// script is loaded by a previous call to Send, Do or Load methods.
+// script is loaded by a previous call to Send, QueryConn.Eval, or Load.
 func (s *Script) SendHash(c Conn, keysAndArgs ...any) error {
 	return c.Send("EVALSHA", s.args(s.hash, keysAndArgs)...)
 }

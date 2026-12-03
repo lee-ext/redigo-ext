@@ -320,7 +320,7 @@ func TestPoolMaxIdle(t *testing.T) {
 
 	for i := 0; i < 10; i++ {
 		c1 := p.GetQuery().Raw()
-		_, err = c1.Do("PING")
+		_, err := c1.Do("PING")
 		require.NoError(t, err)
 		c2 := p.GetQuery().Raw()
 		_, err = c2.Do("PING")

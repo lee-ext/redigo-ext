@@ -20,8 +20,8 @@ func TestDataTypes(t *testing.T) {
 	}
 	require.NotEmpty(t, username, "REDIGOX_TEST_USERNAME")
 	require.NotEmpty(t, password, "REDIGOX_TEST_PASSWORD")
-	dial := func() (redigox.Conn, error) {
-		return redigox.Dial("tcp", addr,
+	dial := func() (redigox.QueryConn, error) {
+		return redigox.DialQuery("tcp", addr,
 			redigox.DialUsername(username),
 			redigox.DialPassword(password),
 			redigox.DialConnectTimeout(3*time.Second),
@@ -29,10 +29,9 @@ func TestDataTypes(t *testing.T) {
 			redigox.DialWriteTimeout(3*time.Second),
 		)
 	}
-	raw, err := dial()
+	conn, err := dial()
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, raw.Close()) })
-	conn := redigox.WrapConn(raw)
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 
 	prefix := "redigo:test:" + rand.Text() + ":"
 	keys := make([]any, 0, 7)
@@ -46,7 +45,7 @@ func TestDataTypes(t *testing.T) {
 
 		_, err = cleanup.Do("DEL", keys...)
 		require.NoError(t, err)
-		remaining, present, err := redigox.WrapConn(cleanup).Cmd("EXISTS", keys...).Query[int64]()
+		remaining, present, err := cleanup.Cmd("EXISTS", keys...).Query[int64]()
 		require.NoError(t, err)
 		require.True(t, present)
 		require.Zero(t, remaining)

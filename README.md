@@ -19,14 +19,13 @@ import (
 )
 
 func main() {
-	raw, err := redigox.Dial("tcp", "127.0.0.1:6379")
+	conn, err := redigox.DialQuery("tcp", "127.0.0.1:6379")
 	if err != nil {
 		log.Print(err)
 		return
 	}
-	defer raw.Close()
+	defer conn.Close()
 
-	conn := redigox.WrapConn(raw)
 	name, present, err := conn.Cmd("GET", "user:42:name").Query[string]()
 	if err != nil {
 		log.Print(err)

@@ -11,6 +11,15 @@ type QueryConn struct {
 	Conn
 }
 
+// DialQuery connects to a Redis server and returns a QueryConn.
+func DialQuery(network, address string, options ...DialOption) (QueryConn, error) {
+	conn, err := Dial(network, address, options...)
+	if err != nil {
+		return QueryConn{}, err
+	}
+	return WrapConn(conn), nil
+}
+
 // WrapConn returns a QueryConn backed by conn. Closing it closes conn.
 func WrapConn(conn Conn) QueryConn {
 	return QueryConn{Conn: conn}

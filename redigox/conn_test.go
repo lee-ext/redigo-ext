@@ -1034,14 +1034,13 @@ func BenchmarkDoEmpty(b *testing.B) {
 }
 
 func BenchmarkDoPing(b *testing.B) {
-	b.StopTimer()
 	c, err := redigox.DialDefaultServer()
 	if err != nil {
 		b.Fatal(err)
 	}
 	defer c.Close()
-	b.StartTimer()
-	for i := 0; i < b.N; i++ {
+
+	for b.Loop() {
 		if _, err := c.Do("PING"); err != nil {
 			b.Fatal(err)
 		}

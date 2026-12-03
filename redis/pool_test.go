@@ -47,42 +47,42 @@ func (c *poolTestConn) Close() error {
 
 func (c *poolTestConn) Err() error { return c.err }
 
-func (c *poolTestConn) Do(commandName string, args ...interface{}) (interface{}, error) {
-	return c.do(c.Conn.Do, commandName, args...)
+func (c *poolTestConn) Do(command string, args ...any) (any, error) {
+	return c.do(c.Conn.Do, command, args...)
 }
 
-func (c *poolTestConn) DoContext(ctx context.Context, commandName string, args ...interface{}) (interface{}, error) {
+func (c *poolTestConn) DoContext(ctx context.Context, command string, args ...any) (any, error) {
 	cwc, ok := c.Conn.(redis.ConnWithContext)
 	if !ok {
 		return nil, errors.New("redis: connection does not support ConnWithContext")
 	}
 	return c.do(
-		func(c string, a ...interface{}) (interface{}, error) {
+		func(c string, a ...any) (any, error) {
 			return cwc.DoContext(ctx, c, a...)
 		},
-		commandName, args)
+		command, args)
 }
 
 func (c *poolTestConn) do(
-	fn func(commandName string, args ...interface{}) (interface{}, error),
-	commandName string, args ...interface{},
-) (interface{}, error) {
-	if commandName == "ERR" {
+	fn func(command string, args ...any) (any, error),
+	command string, args ...any,
+) (any, error) {
+	if command == "ERR" {
 		c.err = args[0].(error)
-		commandName = "PING"
+		command = "PING"
 	}
-	if commandName != "" {
-		c.d.commands = append(c.d.commands, commandName)
+	if command != "" {
+		c.d.commands = append(c.d.commands, command)
 	}
-	return fn(commandName, args...)
+	return fn(command, args...)
 }
 
-func (c *poolTestConn) Send(commandName string, args ...interface{}) error {
-	c.d.commands = append(c.d.commands, commandName)
-	return c.Conn.Send(commandName, args...)
+func (c *poolTestConn) Send(command string, args ...any) error {
+	c.d.commands = append(c.d.commands, command)
+	return c.Conn.Send(command, args...)
 }
 
-func (c *poolTestConn) ReceiveContext(ctx context.Context) (reply interface{}, err error) {
+func (c *poolTestConn) ReceiveContext(ctx context.Context) (reply any, err error) {
 	cwc, ok := c.Conn.(redis.ConnWithContext)
 	if !ok {
 		return nil, errors.New("redis: connection does not support ConnWithContext")
@@ -739,7 +739,7 @@ func TestPoolTransactionCleanup(t *testing.T) {
 	d.commands = nil
 }
 
-func startGoroutines(p *redis.Pool, cmd string, args ...interface{}) chan error {
+func startGoroutines(p *redis.Pool, cmd string, args ...any) chan error {
 	errs := make(chan error, testGoRoutines)
 	for i := 0; i < cap(errs); i++ {
 		go func() {

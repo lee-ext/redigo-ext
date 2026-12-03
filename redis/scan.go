@@ -35,7 +35,7 @@ func ensureLen(d reflect.Value, n int) {
 	}
 }
 
-func cannotConvert(d reflect.Value, s interface{}) error {
+func cannotConvert(d reflect.Value, s any) error {
 	var sname string
 	switch s.(type) {
 	case string:
@@ -46,7 +46,7 @@ func cannotConvert(d reflect.Value, s interface{}) error {
 		sname = "Redis integer"
 	case []byte:
 		sname = "Redis bulk string"
-	case []interface{}:
+	case []any:
 		sname = "Redis array"
 	case nil:
 		sname = "Redis nil"
@@ -174,7 +174,7 @@ func convertAssignInt(d reflect.Value, s int64) (err error) {
 	return
 }
 
-func convertAssignValue(d reflect.Value, s interface{}) (err error) {
+func convertAssignValue(d reflect.Value, s any) (err error) {
 	if d.Kind() != reflect.Ptr {
 		if d.CanAddr() {
 			d2 := d.Addr()
@@ -211,7 +211,7 @@ func convertAssignValue(d reflect.Value, s interface{}) (err error) {
 	return err
 }
 
-func convertAssignArray(d reflect.Value, s []interface{}) error {
+func convertAssignArray(d reflect.Value, s []any) error {
 	if d.Type().Kind() != reflect.Slice {
 		return cannotConvert(d, s)
 	}
@@ -224,7 +224,7 @@ func convertAssignArray(d reflect.Value, s []interface{}) error {
 	return nil
 }
 
-func convertAssign(d interface{}, s interface{}) (err error) {
+func convertAssign(d any, s any) (err error) {
 	if scanner, ok := d.(Scanner); ok {
 		return scanner.RedisScan(s)
 	}
@@ -244,7 +244,7 @@ func convertAssign(d interface{}, s interface{}) (err error) {
 			*d, err = strconv.ParseBool(string(s))
 		case *[]byte:
 			*d = s
-		case *interface{}:
+		case *any:
 			*d = s
 		case nil:
 			// skip value
@@ -266,7 +266,7 @@ func convertAssign(d interface{}, s interface{}) (err error) {
 			*d = x
 		case *bool:
 			*d = s != 0
-		case *interface{}:
+		case *any:
 			*d = s
 		case nil:
 			// skip value
@@ -281,18 +281,18 @@ func convertAssign(d interface{}, s interface{}) (err error) {
 		switch d := d.(type) {
 		case *string:
 			*d = s
-		case *interface{}:
+		case *any:
 			*d = s
 		case nil:
 			// skip value
 		default:
 			err = cannotConvert(reflect.ValueOf(d), s)
 		}
-	case []interface{}:
+	case []any:
 		switch d := d.(type) {
-		case *[]interface{}:
+		case *[]any:
 			*d = s
-		case *interface{}:
+		case *any:
 			*d = s
 		case nil:
 			// skip value
@@ -316,7 +316,7 @@ func convertAssign(d interface{}, s interface{}) (err error) {
 // Scan uses RedisScan if available otherwise:
 //
 // The values pointed at by dest must be an integer, float, boolean, string,
-// []byte, interface{} or slices of these types. Scan uses the standard strconv
+// []byte, any or slices of these types. Scan uses the standard strconv
 // package to convert bulk strings to numeric and boolean types.
 //
 // If a dest value is nil, then the corresponding src value is skipped.
@@ -325,7 +325,7 @@ func convertAssign(d interface{}, s interface{}) (err error) {
 //
 // To enable easy use of Scan in a loop, Scan returns the slice of src
 // following the copied values.
-func Scan(src []interface{}, dest ...interface{}) ([]interface{}, error) {
+func Scan(src []any, dest ...any) ([]any, error) {
 	if len(src) < len(dest) {
 		return nil, errors.New("redigo.Scan: array short")
 	}
@@ -487,7 +487,7 @@ var errScanStructValue = errors.New("redigo.ScanStruct: value must be non-nil po
 // boolean types.
 //
 // If a src element is nil, then the corresponding field is not modified.
-func ScanStruct(src []interface{}, dest interface{}) error {
+func ScanStruct(src []any, dest any) error {
 	d := reflect.ValueOf(dest)
 	if d.Kind() != reflect.Ptr || d.IsNil() {
 		return errScanStructValue
@@ -532,7 +532,7 @@ func ScanStruct(src []interface{}, dest interface{}) error {
 
 // convertToBulk converts src to a []byte if src is a string or bulk string
 // and returns true. Otherwise nil and false is returned.
-func convertToBulk(src interface{}) ([]byte, bool) {
+func convertToBulk(src any) ([]byte, bool) {
 	switch v := src.(type) {
 	case []byte:
 		return v, true
@@ -557,7 +557,7 @@ var (
 //
 // Struct fields must be integer, float, boolean or string values. All struct
 // fields are used unless a subset is specified using fieldNames.
-func ScanSlice(src []interface{}, dest interface{}, fieldNames ...string) error {
+func ScanSlice(src []any, dest any, fieldNames ...string) error {
 	d := reflect.ValueOf(dest)
 	if d.Kind() != reflect.Ptr || d.IsNil() {
 		return errScanSliceValue
@@ -636,10 +636,10 @@ func ScanSlice(src []interface{}, dest interface{}, fieldNames ...string) error 
 }
 
 // Args is a helper for constructing command arguments from structured values.
-type Args []interface{}
+type Args []any
 
 // Add returns the result of appending value to args.
-func (args Args) Add(value ...interface{}) Args {
+func (args Args) Add(value ...any) Args {
 	return append(args, value...)
 }
 
@@ -656,7 +656,7 @@ func (args Args) Add(value ...interface{}) Args {
 //
 // Other types are appended to args as is.
 // panics if v includes a recursive anonymous struct.
-func (args Args) AddFlat(v interface{}) Args {
+func (args Args) AddFlat(v any) Args {
 	rv := reflect.ValueOf(v)
 	switch rv.Kind() {
 	case reflect.Struct:

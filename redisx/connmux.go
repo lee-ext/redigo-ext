@@ -58,7 +58,7 @@ type muxConn struct {
 	buf [8]uint
 }
 
-func (c *muxConn) send(flush bool, cmd string, args ...interface{}) error {
+func (c *muxConn) send(flush bool, cmd string, args ...any) error {
 	if lookupCommandInfo(cmd).notMuxable {
 		return errors.New("command not supported by mux pool")
 	}
@@ -75,7 +75,7 @@ func (c *muxConn) send(flush bool, cmd string, args ...interface{}) error {
 	return err
 }
 
-func (c *muxConn) Send(cmd string, args ...interface{}) error {
+func (c *muxConn) Send(cmd string, args ...any) error {
 	return c.send(false, cmd, args...)
 }
 
@@ -87,7 +87,7 @@ func (c *muxConn) Flush() error {
 	return err
 }
 
-func (c *muxConn) Receive() (interface{}, error) {
+func (c *muxConn) Receive() (any, error) {
 	if len(c.ids) == 0 {
 		return nil, errors.New("mux pool underflow")
 	}
@@ -139,7 +139,7 @@ func (c *muxConn) Close() error {
 	return err
 }
 
-func (c *muxConn) Do(cmd string, args ...interface{}) (interface{}, error) {
+func (c *muxConn) Do(cmd string, args ...any) (any, error) {
 	if err := c.send(true, cmd, args...); err != nil {
 		return nil, err
 	}

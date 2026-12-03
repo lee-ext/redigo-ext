@@ -24,26 +24,26 @@ import (
 
 type timeoutTestConn int
 
-func (tc timeoutTestConn) Do(string, ...interface{}) (interface{}, error) {
+func (tc timeoutTestConn) Do(string, ...any) (any, error) {
 	return time.Duration(-1), nil
 }
 
-func (tc timeoutTestConn) DoWithTimeout(timeout time.Duration, cmd string, args ...interface{}) (interface{}, error) {
+func (tc timeoutTestConn) DoWithTimeout(timeout time.Duration, cmd string, args ...any) (any, error) {
 	return timeout, nil
 }
 
-func (tc timeoutTestConn) Receive() (interface{}, error) {
+func (tc timeoutTestConn) Receive() (any, error) {
 	return time.Duration(-1), nil
 }
 
-func (tc timeoutTestConn) ReceiveWithTimeout(timeout time.Duration) (interface{}, error) {
+func (tc timeoutTestConn) ReceiveWithTimeout(timeout time.Duration) (any, error) {
 	return timeout, nil
 }
 
-func (tc timeoutTestConn) Send(string, ...interface{}) error { return nil }
-func (tc timeoutTestConn) Err() error                        { return nil }
-func (tc timeoutTestConn) Close() error                      { return nil }
-func (tc timeoutTestConn) Flush() error                      { return nil }
+func (tc timeoutTestConn) Send(string, ...any) error { return nil }
+func (tc timeoutTestConn) Err() error                { return nil }
+func (tc timeoutTestConn) Close() error              { return nil }
+func (tc timeoutTestConn) Flush() error              { return nil }
 
 func testTimeout(t *testing.T, c redis.Conn) {
 	r, err := c.Do("PING")
@@ -75,22 +75,22 @@ func TestPoolConnTimeout(t *testing.T) {
 
 type contextDeadTestConn int
 
-func (cc contextDeadTestConn) Do(string, ...interface{}) (interface{}, error) {
+func (cc contextDeadTestConn) Do(string, ...any) (any, error) {
 	return -1, nil
 }
-func (cc contextDeadTestConn) DoContext(ctx context.Context, cmd string, args ...interface{}) (interface{}, error) {
+func (cc contextDeadTestConn) DoContext(ctx context.Context, cmd string, args ...any) (any, error) {
 	return 1, nil
 }
-func (cc contextDeadTestConn) Receive() (interface{}, error) {
+func (cc contextDeadTestConn) Receive() (any, error) {
 	return -1, nil
 }
-func (cc contextDeadTestConn) ReceiveContext(ctx context.Context) (interface{}, error) {
+func (cc contextDeadTestConn) ReceiveContext(ctx context.Context) (any, error) {
 	return 1, nil
 }
-func (cc contextDeadTestConn) Send(string, ...interface{}) error { return nil }
-func (cc contextDeadTestConn) Err() error                        { return nil }
-func (cc contextDeadTestConn) Close() error                      { return nil }
-func (cc contextDeadTestConn) Flush() error                      { return nil }
+func (cc contextDeadTestConn) Send(string, ...any) error { return nil }
+func (cc contextDeadTestConn) Err() error                { return nil }
+func (cc contextDeadTestConn) Close() error              { return nil }
+func (cc contextDeadTestConn) Flush() error              { return nil }
 
 func testcontext(t *testing.T, c redis.Conn) {
 	r, e := c.Do("PING")

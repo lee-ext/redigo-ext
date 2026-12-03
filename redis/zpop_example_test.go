@@ -36,7 +36,11 @@ func zpop(c redis.Conn, key string) (result string, err error) {
 			return "", err
 		}
 
-		members, err := redis.Strings(c.Do("ZRANGE", key, 0, 0))
+		reply, err := c.Do("ZRANGE", key, 0, 0)
+		if err != nil {
+			return "", err
+		}
+		members, err := redis.Strings(reply)
 		if err != nil {
 			return "", err
 		}
@@ -109,7 +113,12 @@ func Example_zpop() {
 
 	// Pop using a script.
 
-	v, err = redis.String(zpopScript.Do(c, "zset"))
+	reply, err := zpopScript.Do(c, "zset")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	v, err = redis.String(reply)
 	if err != nil {
 		fmt.Println(err)
 		return

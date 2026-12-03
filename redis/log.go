@@ -57,7 +57,7 @@ func (c *loggingConn) Close() error {
 	return err
 }
 
-func (c *loggingConn) printValue(buf *bytes.Buffer, v interface{}) {
+func (c *loggingConn) printValue(buf *bytes.Buffer, v any) {
 	const chop = 32
 	switch v := v.(type) {
 	case []byte:
@@ -72,7 +72,7 @@ func (c *loggingConn) printValue(buf *bytes.Buffer, v interface{}) {
 		} else {
 			fmt.Fprintf(buf, "%q", v)
 		}
-	case []interface{}:
+	case []any:
 		if len(v) == 0 {
 			buf.WriteString("[]")
 		} else {
@@ -94,14 +94,14 @@ func (c *loggingConn) printValue(buf *bytes.Buffer, v interface{}) {
 	}
 }
 
-func (c *loggingConn) print(method, commandName string, args []interface{}, reply interface{}, err error) {
-	if c.skip != nil && c.skip(commandName) {
+func (c *loggingConn) print(method, command string, args []any, reply any, err error) {
+	if c.skip != nil && c.skip(command) {
 		return
 	}
 	var buf bytes.Buffer
 	fmt.Fprintf(&buf, "%s%s(", c.prefix, method)
 	if method != "Receive" {
-		buf.WriteString(commandName)
+		buf.WriteString(command)
 		for _, arg := range args {
 			buf.WriteString(", ")
 			c.printValue(&buf, arg)
@@ -116,43 +116,43 @@ func (c *loggingConn) print(method, commandName string, args []interface{}, repl
 	c.logger.Output(3, buf.String()) // nolint: errcheck
 }
 
-func (c *loggingConn) Do(commandName string, args ...interface{}) (interface{}, error) {
-	reply, err := c.Conn.Do(commandName, args...)
-	c.print("Do", commandName, args, reply, err)
+func (c *loggingConn) Do(command string, args ...any) (any, error) {
+	reply, err := c.Conn.Do(command, args...)
+	c.print("Do", command, args, reply, err)
 	return reply, err
 }
 
-func (c *loggingConn) DoContext(ctx context.Context, commandName string, args ...interface{}) (interface{}, error) {
-	reply, err := DoContext(c.Conn, ctx, commandName, args...)
-	c.print("DoContext", commandName, args, reply, err)
+func (c *loggingConn) DoContext(ctx context.Context, command string, args ...any) (any, error) {
+	reply, err := DoContext(c.Conn, ctx, command, args...)
+	c.print("DoContext", command, args, reply, err)
 	return reply, err
 }
 
-func (c *loggingConn) DoWithTimeout(timeout time.Duration, commandName string, args ...interface{}) (interface{}, error) {
-	reply, err := DoWithTimeout(c.Conn, timeout, commandName, args...)
-	c.print("DoWithTimeout", commandName, args, reply, err)
+func (c *loggingConn) DoWithTimeout(timeout time.Duration, command string, args ...any) (any, error) {
+	reply, err := DoWithTimeout(c.Conn, timeout, command, args...)
+	c.print("DoWithTimeout", command, args, reply, err)
 	return reply, err
 }
 
-func (c *loggingConn) Send(commandName string, args ...interface{}) error {
-	err := c.Conn.Send(commandName, args...)
-	c.print("Send", commandName, args, nil, err)
+func (c *loggingConn) Send(command string, args ...any) error {
+	err := c.Conn.Send(command, args...)
+	c.print("Send", command, args, nil, err)
 	return err
 }
 
-func (c *loggingConn) Receive() (interface{}, error) {
+func (c *loggingConn) Receive() (any, error) {
 	reply, err := c.Conn.Receive()
 	c.print("Receive", "", nil, reply, err)
 	return reply, err
 }
 
-func (c *loggingConn) ReceiveContext(ctx context.Context) (interface{}, error) {
+func (c *loggingConn) ReceiveContext(ctx context.Context) (any, error) {
 	reply, err := ReceiveContext(c.Conn, ctx)
 	c.print("ReceiveContext", "", nil, reply, err)
 	return reply, err
 }
 
-func (c *loggingConn) ReceiveWithTimeout(timeout time.Duration) (interface{}, error) {
+func (c *loggingConn) ReceiveWithTimeout(timeout time.Duration) (any, error) {
 	reply, err := ReceiveWithTimeout(c.Conn, timeout)
 	c.print("ReceiveWithTimeout", "", nil, reply, err)
 	return reply, err

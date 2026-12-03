@@ -40,14 +40,18 @@ func TestConnMux(t *testing.T) {
 	require.NoError(t, err)
 	c1.Flush()
 	c2.Flush()
-	s, err := redis.String(c1.Receive())
+	reply, err := c1.Receive()
+	require.NoError(t, err)
+	s, err := redis.String(reply)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s != "hello" {
 		t.Fatalf("echo returned %q, want %q", s, "hello")
 	}
-	s, err = redis.String(c2.Receive())
+	reply, err = c2.Receive()
+	require.NoError(t, err)
+	s, err = redis.String(reply)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +87,9 @@ func TestConnMuxClose(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s, err := redis.String(c2.Receive())
+	reply, err := c2.Receive()
+	require.NoError(t, err)
+	s, err := redis.String(reply)
 	if err != nil {
 		t.Fatal(err)
 	}

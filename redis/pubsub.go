@@ -60,7 +60,7 @@ func (c PubSubConn) Close() error {
 }
 
 // Subscribe subscribes the connection to the specified channels.
-func (c PubSubConn) Subscribe(channel ...interface{}) error {
+func (c PubSubConn) Subscribe(channel ...any) error {
 	if err := c.Conn.Send("SUBSCRIBE", channel...); err != nil {
 		return err
 	}
@@ -68,7 +68,7 @@ func (c PubSubConn) Subscribe(channel ...interface{}) error {
 }
 
 // PSubscribe subscribes the connection to the given patterns.
-func (c PubSubConn) PSubscribe(channel ...interface{}) error {
+func (c PubSubConn) PSubscribe(channel ...any) error {
 	if err := c.Conn.Send("PSUBSCRIBE", channel...); err != nil {
 		return err
 	}
@@ -77,7 +77,7 @@ func (c PubSubConn) PSubscribe(channel ...interface{}) error {
 
 // Unsubscribe unsubscribes the connection from the given channels, or from all
 // of them if none is given.
-func (c PubSubConn) Unsubscribe(channel ...interface{}) error {
+func (c PubSubConn) Unsubscribe(channel ...any) error {
 	if err := c.Conn.Send("UNSUBSCRIBE", channel...); err != nil {
 		return err
 	}
@@ -86,7 +86,7 @@ func (c PubSubConn) Unsubscribe(channel ...interface{}) error {
 
 // PUnsubscribe unsubscribes the connection from the given patterns, or from all
 // of them if none is given.
-func (c PubSubConn) PUnsubscribe(channel ...interface{}) error {
+func (c PubSubConn) PUnsubscribe(channel ...any) error {
 	if err := c.Conn.Send("PUNSUBSCRIBE", channel...); err != nil {
 		return err
 	}
@@ -107,25 +107,28 @@ func (c PubSubConn) Ping(data string) error {
 // Receive returns a pushed message as a Subscription, Message, Pong or error.
 // The return value is intended to be used directly in a type switch as
 // illustrated in the PubSubConn example.
-func (c PubSubConn) Receive() interface{} {
+func (c PubSubConn) Receive() any {
 	return c.receiveInternal(c.Conn.Receive())
 }
 
 // ReceiveWithTimeout is like Receive, but it allows the application to
 // override the connection's default timeout.
-func (c PubSubConn) ReceiveWithTimeout(timeout time.Duration) interface{} {
+func (c PubSubConn) ReceiveWithTimeout(timeout time.Duration) any {
 	return c.receiveInternal(ReceiveWithTimeout(c.Conn, timeout))
 }
 
 // ReceiveContext is like Receive, but it allows termination of the receive
 // via a Context. If the call returns due to closure of the context's Done
 // channel the underlying Conn will have been closed.
-func (c PubSubConn) ReceiveContext(ctx context.Context) interface{} {
+func (c PubSubConn) ReceiveContext(ctx context.Context) any {
 	return c.receiveInternal(ReceiveContext(c.Conn, ctx))
 }
 
-func (c PubSubConn) receiveInternal(replyArg interface{}, errArg error) interface{} {
-	reply, err := Values(replyArg, errArg)
+func (c PubSubConn) receiveInternal(replyArg any, errArg error) any {
+	if errArg != nil {
+		return errArg
+	}
+	reply, err := Values(replyArg)
 	if err != nil {
 		return err
 	}

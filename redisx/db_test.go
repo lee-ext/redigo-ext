@@ -56,7 +56,12 @@ func DialTest() (redis.Conn, error) {
 		return nil, err
 	}
 
-	n, err := redis.Int(c.Do("DBSIZE"))
+	reply, err := c.Do("DBSIZE")
+	if err != nil {
+		c.Close()
+		return nil, err
+	}
+	n, err := redis.Int(reply)
 	if err != nil {
 		c.Close()
 		return nil, err

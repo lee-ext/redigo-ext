@@ -31,117 +31,117 @@ var (
 )
 
 type valueError struct {
-	v   interface{}
+	v   any
 	err error
 }
 
-func ve(v interface{}, err error) valueError {
+func ve(v any, err error) valueError {
 	return valueError{v, err}
 }
 
 var replyTests = []struct {
-	name     interface{}
+	name     any
 	actual   valueError
 	expected valueError
 }{
 	{
 		"ints([[]byte, []byte])",
-		ve(redis.Ints([]interface{}{[]byte("4"), []byte("5")}, nil)),
+		ve(redis.Ints([]any{[]byte("4"), []byte("5")})),
 		ve([]int{4, 5}, nil),
 	},
 	{
 		"ints([nt64, int64])",
-		ve(redis.Ints([]interface{}{int64(4), int64(5)}, nil)),
+		ve(redis.Ints([]any{int64(4), int64(5)})),
 		ve([]int{4, 5}, nil),
 	},
 	{
 		"ints([[]byte, nil, []byte])",
-		ve(redis.Ints([]interface{}{[]byte("4"), nil, []byte("5")}, nil)),
+		ve(redis.Ints([]any{[]byte("4"), nil, []byte("5")})),
 		ve([]int{4, 0, 5}, nil),
 	},
 	{
 		"ints(nil)",
-		ve(redis.Ints(nil, nil)),
+		ve(redis.Ints(nil)),
 		ve([]int(nil), redis.ErrNil),
 	},
 	{
 		"int64s([[]byte, []byte])",
-		ve(redis.Int64s([]interface{}{[]byte("4"), []byte("5")}, nil)),
+		ve(redis.Int64s([]any{[]byte("4"), []byte("5")})),
 		ve([]int64{4, 5}, nil),
 	},
 	{
 		"int64s([int64, int64])",
-		ve(redis.Int64s([]interface{}{int64(4), int64(5)}, nil)),
+		ve(redis.Int64s([]any{int64(4), int64(5)})),
 		ve([]int64{4, 5}, nil),
 	},
 	{
 		"uint64s([[]byte, []byte])",
-		ve(redis.Uint64s([]interface{}{[]byte(maxUint64Str), []byte("5")}, nil)),
+		ve(redis.Uint64s([]any{[]byte(maxUint64Str), []byte("5")})),
 		ve([]uint64{math.MaxUint64, 5}, nil),
 	},
 	{
 		"Uint64Map([[]byte, []byte])",
-		ve(redis.Uint64Map([]interface{}{[]byte("key1"), []byte(maxUint64Str), []byte("key2"), []byte("5")}, nil)),
+		ve(redis.Uint64Map([]any{[]byte("key1"), []byte(maxUint64Str), []byte("key2"), []byte("5")})),
 		ve(map[string]uint64{"key1": math.MaxUint64, "key2": 5}, nil),
 	},
 	{
 		"strings([[]byte, []byte])",
-		ve(redis.Strings([]interface{}{[]byte("v1"), []byte("v2")}, nil)),
+		ve(redis.Strings([]any{[]byte("v1"), []byte("v2")})),
 		ve([]string{"v1", "v2"}, nil),
 	},
 	{
 		"strings([string, string])",
-		ve(redis.Strings([]interface{}{"v1", "v2"}, nil)),
+		ve(redis.Strings([]any{"v1", "v2"})),
 		ve([]string{"v1", "v2"}, nil),
 	},
 	{
 		"byteslices([v1, v2])",
-		ve(redis.ByteSlices([]interface{}{[]byte("v1"), []byte("v2")}, nil)),
+		ve(redis.ByteSlices([]any{[]byte("v1"), []byte("v2")})),
 		ve([][]byte{[]byte("v1"), []byte("v2")}, nil),
 	},
 	{
 		"float64s([v1, v2])",
-		ve(redis.Float64s([]interface{}{[]byte("1.234"), []byte("5.678")}, nil)),
+		ve(redis.Float64s([]any{[]byte("1.234"), []byte("5.678")})),
 		ve([]float64{1.234, 5.678}, nil),
 	},
 	{
 		"values([v1, v2])",
-		ve(redis.Values([]interface{}{[]byte("v1"), []byte("v2")}, nil)),
-		ve([]interface{}{[]byte("v1"), []byte("v2")}, nil),
+		ve(redis.Values([]any{[]byte("v1"), []byte("v2")})),
+		ve([]any{[]byte("v1"), []byte("v2")}, nil),
 	},
 	{
 		"values(nil)",
-		ve(redis.Values(nil, nil)),
-		ve([]interface{}(nil), redis.ErrNil),
+		ve(redis.Values(nil)),
+		ve([]any(nil), redis.ErrNil),
 	},
 	{
 		"float64(1.0)",
-		ve(redis.Float64([]byte("1.0"), nil)),
+		ve(redis.Float64([]byte("1.0"))),
 		ve(float64(1.0), nil),
 	},
 	{
 		"float64(nil)",
-		ve(redis.Float64(nil, nil)),
+		ve(redis.Float64(nil)),
 		ve(float64(0.0), redis.ErrNil),
 	},
 	{
 		"float64Map([[]byte, []byte])",
-		ve(redis.Float64Map([]interface{}{[]byte("key1"), []byte("1.234"), []byte("key2"), []byte("5.678")}, nil)),
+		ve(redis.Float64Map([]any{[]byte("key1"), []byte("1.234"), []byte("key2"), []byte("5.678")})),
 		ve(map[string]float64{"key1": 1.234, "key2": 5.678}, nil),
 	},
 	{
 		"uint64(1)",
-		ve(redis.Uint64(int64(1), nil)),
+		ve(redis.Uint64(int64(1))),
 		ve(uint64(1), nil),
 	},
 	{
 		"uint64(-1)",
-		ve(redis.Uint64(int64(-1), nil)),
+		ve(redis.Uint64(int64(-1))),
 		ve(uint64(0), redis.ErrNegativeInt(-1)),
 	},
 	{
 		"positions([[1, 2], nil, [3, 4]])",
-		ve(redis.Positions([]interface{}{[]interface{}{[]byte("1"), []byte("2")}, nil, []interface{}{[]byte("3"), []byte("4")}}, nil)),
+		ve(redis.Positions([]any{[]any{[]byte("1"), []byte("2")}, nil, []any{[]byte("3"), []byte("4")}})),
 		ve([]*[2]float64{{1.0, 2.0}, nil, {3.0, 4.0}}, nil),
 	},
 	{
@@ -152,7 +152,7 @@ var replyTests = []struct {
 }
 
 func getSlowLog() (redis.SlowLog, error) {
-	slowLogs, _ := redis.SlowLogs([]interface{}{[]interface{}{int64(1), int64(1579625870), int64(3), []interface{}{"set", "x", "y"}, "localhost:1234", "testClient"}}, nil)
+	slowLogs, err := redis.SlowLogs([]any{[]any{int64(1), int64(1579625870), int64(3), []any{"set", "x", "y"}, "localhost:1234", "testClient"}})
 	if err != nil {
 		return redis.SlowLog{}, err
 	}
@@ -174,14 +174,19 @@ func TestReply(t *testing.T) {
 func TestSlowLog(t *testing.T) {
 	c, err := dial()
 	if err != nil {
-		t.Errorf("TestSlowLog failed during dial with error " + err.Error())
+		t.Errorf("TestSlowLog failed during dial with error %v", err)
 		return
 	}
 	defer c.Close()
 
-	resultStr, err := redis.Strings(c.Do("CONFIG", "GET", "slowlog-log-slower-than"))
+	reply, err := c.Do("CONFIG", "GET", "slowlog-log-slower-than")
 	if err != nil {
-		t.Errorf("TestSlowLog failed during CONFIG GET slowlog-log-slower-than with error " + err.Error())
+		t.Errorf("TestSlowLog failed during CONFIG GET slowlog-log-slower-than with error %v", err)
+		return
+	}
+	resultStr, err := redis.Strings(reply)
+	if err != nil {
+		t.Errorf("TestSlowLog failed during CONFIG GET slowlog-log-slower-than with error %v", err)
 		return
 	}
 	// in case of older verion < 2.2.12 where SLOWLOG command is not supported
@@ -191,22 +196,22 @@ func TestSlowLog(t *testing.T) {
 	}
 	slowLogSlowerThanOldCfg, err := strconv.Atoi(resultStr[1])
 	if err != nil {
-		t.Errorf("TestSlowLog failed during strconv.Atoi with error " + err.Error())
+		t.Errorf("TestSlowLog failed during strconv.Atoi with error %v", err)
 		return
 	}
 	result, err := c.Do("CONFIG", "SET", "slowlog-log-slower-than", "0")
 	if err != nil && result != "OK" {
-		t.Errorf("TestSlowLog failed during CONFIG SET with error " + err.Error())
+		t.Errorf("TestSlowLog failed during CONFIG SET with error %v", err)
 		return
 	}
 	result, err = c.Do("SLOWLOG", "GET")
 	if err != nil {
-		t.Errorf("TestSlowLog failed during SLOWLOG GET with error " + err.Error())
+		t.Errorf("TestSlowLog failed during SLOWLOG GET with error %v", err)
 		return
 	}
-	slowLogs, err := redis.SlowLogs(result, err)
+	slowLogs, err := redis.SlowLogs(result)
 	if err != nil {
-		t.Errorf("TestSlowLog failed during redis.SlowLogs with error " + err.Error())
+		t.Errorf("TestSlowLog failed during redis.SlowLogs with error %v", err)
 		return
 	}
 	slowLog := slowLogs[0]
@@ -221,7 +226,7 @@ func TestSlowLog(t *testing.T) {
 	// reset the old configuration after test
 	result, err = c.Do("CONFIG", "SET", "slowlog-log-slower-than", slowLogSlowerThanOldCfg)
 	if err != nil && result != "OK" {
-		t.Errorf("TestSlowLog failed during CONFIG SET with error " + err.Error())
+		t.Errorf("TestSlowLog failed during CONFIG SET with error %v", err)
 		return
 	}
 }
@@ -231,7 +236,9 @@ func TestLatency(t *testing.T) {
 	require.NoError(t, err)
 	defer c.Close()
 
-	resultStr, err := redis.Strings(c.Do("CONFIG", "GET", "latency-monitor-threshold"))
+	reply, err := c.Do("CONFIG", "GET", "latency-monitor-threshold")
+	require.NoError(t, err)
+	resultStr, err := redis.Strings(reply)
 	require.NoError(t, err)
 	// LATENCY commands were added in 2.8.13 so might not be supported.
 	if len(resultStr) == 0 {
@@ -258,7 +265,7 @@ func TestLatency(t *testing.T) {
 	result, err = c.Do("LATENCY", "LATEST")
 	require.NoError(t, err)
 
-	latestLatencies, err := redis.Latencies(result, err)
+	latestLatencies, err := redis.Latencies(result)
 	require.NoError(t, err)
 
 	require.Equal(t, 1, len(latestLatencies))
@@ -282,7 +289,9 @@ func TestLatencyHistories(t *testing.T) {
 	require.NoError(t, err)
 	defer c.Close()
 
-	res, err := redis.Strings(c.Do("CONFIG", "GET", "latency-monitor-threshold"))
+	reply, err := c.Do("CONFIG", "GET", "latency-monitor-threshold")
+	require.NoError(t, err)
+	res, err := redis.Strings(reply)
 	require.NoError(t, err)
 
 	// LATENCY commands were added in 2.8.13 so might not be supported.
@@ -314,7 +323,7 @@ func TestLatencyHistories(t *testing.T) {
 	result, err = c.Do("LATENCY", "HISTORY", "command")
 	require.NoError(t, err)
 
-	latencyHistory, err := redis.LatencyHistories(result, err)
+	latencyHistory, err := redis.LatencyHistories(result)
 	require.NoError(t, err)
 
 	require.Len(t, latencyHistory, 1)
@@ -345,7 +354,12 @@ func ExampleBool() {
 		fmt.Println(err)
 		return
 	}
-	exists, err := redis.Bool(c.Do("EXISTS", "foo"))
+	reply, err := c.Do("EXISTS", "foo")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	exists, err := redis.Bool(reply)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -369,13 +383,23 @@ func ExampleInt() {
 		fmt.Println(err)
 		return
 	}
-	n, err := redis.Int(c.Do("GET", "k1"))
+	reply, err := c.Do("GET", "k1")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	n, err := redis.Int(reply)
 	if err != nil {
 		fmt.Println(err)
 		return
 	}
 	fmt.Printf("%#v\n", n)
-	n, err = redis.Int(c.Do("INCR", "k1"))
+	reply, err = c.Do("INCR", "k1")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	n, err = redis.Int(reply)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -399,7 +423,12 @@ func ExampleInts() {
 		fmt.Println(err)
 		return
 	}
-	ints, err := redis.Ints(c.Do("SMEMBERS", "set_with_integers"))
+	reply, err := c.Do("SMEMBERS", "set_with_integers")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	ints, err := redis.Ints(reply)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -422,7 +451,12 @@ func ExampleString() {
 		fmt.Println(err)
 		return
 	}
-	s, err := redis.String(c.Do("GET", "hello"))
+	reply, err := c.Do("GET", "hello")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	s, err := redis.String(reply)
 	if err != nil {
 		fmt.Println(err)
 		return

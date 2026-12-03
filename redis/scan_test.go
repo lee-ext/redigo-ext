@@ -30,7 +30,7 @@ type durationScan struct {
 	time.Duration `redis:"sd"`
 }
 
-func (t *durationScan) RedisScan(src interface{}) (err error) {
+func (t *durationScan) RedisScan(src any) (err error) {
 	if t == nil {
 		return fmt.Errorf("nil pointer")
 	}
@@ -48,8 +48,8 @@ func (t *durationScan) RedisScan(src interface{}) (err error) {
 }
 
 var scanConversionTests = []struct {
-	src  interface{}
-	dest interface{}
+	src  any
+	dest any
 }{
 	{[]byte("-inf"), math.Inf(-1)},
 	{[]byte("+inf"), math.Inf(1)},
@@ -77,43 +77,43 @@ var scanConversionTests = []struct {
 	{nil, ""},
 	{nil, []byte(nil)},
 
-	{[]interface{}{[]byte("b1")}, []interface{}{[]byte("b1")}},
-	{[]interface{}{[]byte("b2")}, []string{"b2"}},
-	{[]interface{}{[]byte("b3"), []byte("b4")}, []string{"b3", "b4"}},
-	{[]interface{}{[]byte("b5")}, [][]byte{[]byte("b5")}},
-	{[]interface{}{[]byte("1")}, []int{1}},
-	{[]interface{}{[]byte("1"), []byte("2")}, []int{1, 2}},
-	{[]interface{}{[]byte("1"), []byte("2")}, []float64{1, 2}},
-	{[]interface{}{[]byte("1")}, []byte{1}},
-	{[]interface{}{[]byte("1")}, []bool{true}},
+	{[]any{[]byte("b1")}, []any{[]byte("b1")}},
+	{[]any{[]byte("b2")}, []string{"b2"}},
+	{[]any{[]byte("b3"), []byte("b4")}, []string{"b3", "b4"}},
+	{[]any{[]byte("b5")}, [][]byte{[]byte("b5")}},
+	{[]any{[]byte("1")}, []int{1}},
+	{[]any{[]byte("1"), []byte("2")}, []int{1, 2}},
+	{[]any{[]byte("1"), []byte("2")}, []float64{1, 2}},
+	{[]any{[]byte("1")}, []byte{1}},
+	{[]any{[]byte("1")}, []bool{true}},
 
-	{[]interface{}{"s1"}, []interface{}{"s1"}},
-	{[]interface{}{"s2"}, [][]byte{[]byte("s2")}},
-	{[]interface{}{"s3", "s4"}, []string{"s3", "s4"}},
-	{[]interface{}{"s5"}, [][]byte{[]byte("s5")}},
-	{[]interface{}{"1"}, []int{1}},
-	{[]interface{}{"1", "2"}, []int{1, 2}},
-	{[]interface{}{"1", "2"}, []float64{1, 2}},
-	{[]interface{}{"1"}, []byte{1}},
-	{[]interface{}{"1"}, []bool{true}},
+	{[]any{"s1"}, []any{"s1"}},
+	{[]any{"s2"}, [][]byte{[]byte("s2")}},
+	{[]any{"s3", "s4"}, []string{"s3", "s4"}},
+	{[]any{"s5"}, [][]byte{[]byte("s5")}},
+	{[]any{"1"}, []int{1}},
+	{[]any{"1", "2"}, []int{1, 2}},
+	{[]any{"1", "2"}, []float64{1, 2}},
+	{[]any{"1"}, []byte{1}},
+	{[]any{"1"}, []bool{true}},
 
-	{[]interface{}{nil, "2"}, []interface{}{nil, "2"}},
-	{[]interface{}{nil, []byte("2")}, [][]byte{nil, []byte("2")}},
+	{[]any{nil, "2"}, []any{nil, "2"}},
+	{[]any{nil, []byte("2")}, [][]byte{nil, []byte("2")}},
 
-	{[]interface{}{redis.Error("e1")}, []interface{}{redis.Error("e1")}},
-	{[]interface{}{redis.Error("e2")}, [][]byte{[]byte("e2")}},
-	{[]interface{}{redis.Error("e3")}, []string{"e3"}},
+	{[]any{redis.Error("e1")}, []any{redis.Error("e1")}},
+	{[]any{redis.Error("e2")}, [][]byte{[]byte("e2")}},
+	{[]any{redis.Error("e3")}, []string{"e3"}},
 
 	{"1m", durationScan{Duration: time.Minute}},
 	{[]byte("1m"), durationScan{Duration: time.Minute}},
 	{time.Minute.Nanoseconds(), durationScan{Duration: time.Minute}},
-	{[]interface{}{[]byte("1m")}, []durationScan{{Duration: time.Minute}}},
-	{[]interface{}{[]byte("1m")}, []*durationScan{{Duration: time.Minute}}},
+	{[]any{[]byte("1m")}, []durationScan{{Duration: time.Minute}}},
+	{[]any{[]byte("1m")}, []*durationScan{{Duration: time.Minute}}},
 }
 
 func TestScanConversion(t *testing.T) {
 	for _, tt := range scanConversionTests {
-		values := []interface{}{tt.src}
+		values := []any{tt.src}
 		dest := reflect.New(reflect.TypeOf(tt.dest))
 		_, err := redis.Scan(values, dest.Interface())
 		if err != nil {
@@ -127,8 +127,8 @@ func TestScanConversion(t *testing.T) {
 }
 
 var scanConversionErrorTests = []struct {
-	src  interface{}
-	dest interface{}
+	src  any
+	dest any
 }{
 	{[]byte("1234"), byte(0)},
 	{int64(1234), byte(0)},
@@ -142,7 +142,7 @@ var scanConversionErrorTests = []struct {
 
 func TestScanConversionError(t *testing.T) {
 	for _, tt := range scanConversionErrorTests {
-		values := []interface{}{tt.src}
+		values := []any{tt.src}
 		dest := reflect.New(reflect.TypeOf(tt.dest))
 		_, err := redis.Scan(values, dest.Interface())
 		if err == nil {
@@ -183,10 +183,15 @@ func ExampleScan() {
 		fmt.Println(err)
 		return
 	}
-	values, err := redis.Values(c.Do("SORT", "albums",
+	reply, err := c.Do("SORT", "albums",
 		"BY", "album:*->rating",
 		"GET", "album:*->title",
-		"GET", "album:*->rating"))
+		"GET", "album:*->rating")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	values, err := redis.Values(reply)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -241,7 +246,7 @@ var (
 var scanStructTests = []struct {
 	name     string
 	reply    []string
-	expected interface{}
+	expected any
 }{
 	{"basic",
 		[]string{
@@ -314,7 +319,7 @@ var scanStructTests = []struct {
 func TestScanStruct(t *testing.T) {
 	for _, tt := range scanStructTests {
 		t.Run(tt.name, func(t *testing.T) {
-			reply := make([]interface{}, len(tt.reply))
+			reply := make([]any, len(tt.reply))
 			for i, v := range tt.reply {
 				reply[i] = []byte(v)
 			}
@@ -328,7 +333,7 @@ func TestScanStruct(t *testing.T) {
 }
 
 func TestScanStructStringKeys(t *testing.T) {
-	reply := []interface{}{"simple", []byte("value"), "number", []byte("123")}
+	reply := []any{"simple", []byte("value"), "number", []byte("123")}
 	expected := &struct {
 		Simple string `redis:"simple"`
 		Number int    `redis:"number"`
@@ -344,8 +349,8 @@ func TestScanStructStringKeys(t *testing.T) {
 }
 
 func TestBadScanStructArgs(t *testing.T) {
-	x := []interface{}{"A", "b"}
-	test := func(v interface{}) {
+	x := []any{"A", "b"}
+	test := func(v any) {
 		if err := redis.ScanStruct(x, v); err == nil {
 			t.Errorf("Expect error for ScanStruct(%T, %T)", x, v)
 		}
@@ -368,8 +373,8 @@ type sliceScanner struct {
 	Field string
 }
 
-func (ss *sliceScanner) RedisScan(s interface{}) error {
-	v, ok := s.([]interface{})
+func (ss *sliceScanner) RedisScan(s any) error {
+	v, ok := s.([]any)
 	if !ok {
 		return fmt.Errorf("invalid type %T", s)
 	}
@@ -378,77 +383,77 @@ func (ss *sliceScanner) RedisScan(s interface{}) error {
 
 var scanSliceTests = []struct {
 	name       string
-	src        []interface{}
+	src        []any
 	fieldNames []string
 	ok         bool
-	dest       interface{}
+	dest       any
 }{
 	{
 		"scanner",
-		[]interface{}{[]interface{}{[]byte("Field"), []byte("1")}},
+		[]any{[]any{[]byte("Field"), []byte("1")}},
 		nil,
 		true,
 		[]*sliceScanner{{"1"}},
 	},
 	{
 		"int",
-		[]interface{}{[]byte("1"), nil, []byte("-1")},
+		[]any{[]byte("1"), nil, []byte("-1")},
 		nil,
 		true,
 		[]int{1, 0, -1},
 	},
 	{
 		"uint",
-		[]interface{}{[]byte("1"), nil, []byte("2")},
+		[]any{[]byte("1"), nil, []byte("2")},
 		nil,
 		true,
 		[]uint{1, 0, 2},
 	},
 	{
 		"uint-error",
-		[]interface{}{[]byte("-1")},
+		[]any{[]byte("-1")},
 		nil,
 		false,
 		[]uint{1},
 	},
 	{
 		"[]byte",
-		[]interface{}{[]byte("hello"), nil, []byte("world")},
+		[]any{[]byte("hello"), nil, []byte("world")},
 		nil,
 		true,
 		[][]byte{[]byte("hello"), nil, []byte("world")},
 	},
 	{
 		"string",
-		[]interface{}{[]byte("hello"), nil, []byte("world")},
+		[]any{[]byte("hello"), nil, []byte("world")},
 		nil,
 		true,
 		[]string{"hello", "", "world"},
 	},
 	{
 		"struct",
-		[]interface{}{[]byte("a1"), []byte("b1"), []byte("a2"), []byte("b2")},
+		[]any{[]byte("a1"), []byte("b1"), []byte("a2"), []byte("b2")},
 		nil,
 		true,
 		[]struct{ A, B string }{{"a1", "b1"}, {"a2", "b2"}},
 	},
 	{
 		"struct-error",
-		[]interface{}{[]byte("a1"), []byte("b1")},
+		[]any{[]byte("a1"), []byte("b1")},
 		nil,
 		false,
 		[]struct{ A, B, C string }{{"a1", "b1", ""}},
 	},
 	{
 		"struct-field-names",
-		[]interface{}{[]byte("a1"), []byte("b1"), []byte("a2"), []byte("b2")},
+		[]any{[]byte("a1"), []byte("b1"), []byte("a2"), []byte("b2")},
 		[]string{"A", "B"},
 		true,
 		[]struct{ A, C, B string }{{"a1", "", "b1"}, {"a2", "", "b2"}},
 	},
 	{
 		"struct-no-fields",
-		[]interface{}{[]byte("a1"), []byte("b1"), []byte("a2"), []byte("b2")},
+		[]any{[]byte("a1"), []byte("b1"), []byte("a2"), []byte("b2")},
 		nil,
 		false,
 		[]struct{}{},
@@ -504,10 +509,15 @@ func ExampleScanSlice() {
 		fmt.Println(err)
 		return
 	}
-	values, err := redis.Values(c.Do("SORT", "albums",
+	reply, err := c.Do("SORT", "albums",
 		"BY", "album:*->rating",
 		"GET", "album:*->title",
-		"GET", "album:*->rating"))
+		"GET", "album:*->rating")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	values, err := redis.Values(reply)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -718,7 +728,7 @@ type CustomTimePtr struct {
 	time.Time
 }
 
-func (t *CustomTimePtr) RedisArg() interface{} {
+func (t *CustomTimePtr) RedisArg() any {
 	return t.Unix()
 }
 
@@ -726,7 +736,7 @@ type CustomTime struct {
 	time.Time
 }
 
-func (t CustomTime) RedisArg() interface{} {
+func (t CustomTime) RedisArg() any {
 	return t.Unix()
 }
 
@@ -734,7 +744,7 @@ type InnerStruct struct {
 	Foo int64
 }
 
-func (f *InnerStruct) RedisScan(src interface{}) (err error) {
+func (f *InnerStruct) RedisScan(src any) (err error) {
 	switch s := src.(type) {
 	case []byte:
 		f.Foo, err = strconv.ParseInt(string(s), 10, 64)
@@ -753,31 +763,31 @@ type OuterStruct struct {
 func TestScanPtrRedisScan(t *testing.T) {
 	tests := []struct {
 		name     string
-		src      []interface{}
+		src      []any
 		dest     OuterStruct
 		expected OuterStruct
 	}{
 		{
 			name:     "value-to-nil",
-			src:      []interface{}{[]byte("1234"), nil},
+			src:      []any{[]byte("1234"), nil},
 			dest:     OuterStruct{&InnerStruct{}},
 			expected: OuterStruct{Inner: &InnerStruct{Foo: 1234}},
 		},
 		{
 			name:     "nil-to-nil",
-			src:      []interface{}{[]byte(nil), nil},
+			src:      []any{[]byte(nil), nil},
 			dest:     OuterStruct{},
 			expected: OuterStruct{},
 		},
 		{
 			name:     "value-to-value",
-			src:      []interface{}{[]byte("1234"), nil},
+			src:      []any{[]byte("1234"), nil},
 			dest:     OuterStruct{Inner: &InnerStruct{Foo: 5678}},
 			expected: OuterStruct{Inner: &InnerStruct{Foo: 1234}},
 		},
 		{
 			name:     "nil-to-value",
-			src:      []interface{}{[]byte(nil), nil},
+			src:      []any{[]byte(nil), nil},
 			dest:     OuterStruct{Inner: &InnerStruct{Foo: 1234}},
 			expected: OuterStruct{},
 		},
@@ -828,7 +838,12 @@ func ExampleArgs() {
 
 	for _, id := range []string{"id1", "id2"} {
 
-		v, err := redis.Values(c.Do("HGETALL", id))
+		reply, err := c.Do("HGETALL", id)
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		v, err := redis.Values(reply)
 		if err != nil {
 			fmt.Println(err)
 			return

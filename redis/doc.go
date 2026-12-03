@@ -31,7 +31,7 @@
 //
 // The Conn interface has a generic method for executing Redis commands:
 //
-//  Do(commandName string, args ...interface{}) (reply interface{}, err error)
+//  Do(command string, args ...any) (reply any, err error)
 //
 // The Redis command reference (http://redis.io/commands) lists the available
 // commands. An example of using the Redis APPEND command is:
@@ -57,18 +57,18 @@
 //  integer                 int64
 //  simple string           string
 //  bulk string             []byte or nil if value not present.
-//  array                   []interface{} or nil if value not present.
+//  array                   []any or nil if value not present.
 //
 // Use type assertions or the reply helper functions to convert from
-// interface{} to the specific Go type for the command result.
+// any to the specific Go type for the command result.
 //
 // Pipelining
 //
 // Connections support pipelining using the Send, Flush and Receive methods.
 //
-//  Send(commandName string, args ...interface{}) error
+//  Send(command string, args ...any) error
 //  Flush() error
-//  Receive() (reply interface{}, err error)
+//  Receive() (reply any, err error)
 //
 // Send writes the command to the connection's output buffer. Flush flushes the
 // connection's output buffer to the server. Receive reads a single reply from
@@ -143,24 +143,33 @@
 // Reply Helpers
 //
 // The Bool, Int, Bytes, String, Strings and Values functions convert a reply
-// to a value of a specific type. To allow convenient wrapping of calls to the
-// connection Do and Receive methods, the functions take a second argument of
-// type error.  If the error is non-nil, then the helper function returns the
-// error. If the error is nil, the function converts the reply to the specified
-// type:
+// to a value of a specific type. Check the error from Do or Receive before
+// converting the reply.
 //
-//  exists, err := redis.Bool(c.Do("EXISTS", "foo"))
+//  reply, err := c.Do("EXISTS", "foo")
 //  if err != nil {
-//      // handle error return from c.Do or type conversion error.
+//      // handle command error
+//      return
+//  }
+//  exists, err := redis.Bool(reply)
+//  if err != nil {
+//      // handle conversion error
+//      return
 //  }
 //
 // The Scan function converts elements of a array reply to Go types:
 //
 //  var value1 int
 //  var value2 string
-//  reply, err := redis.Values(c.Do("MGET", "key1", "key2"))
+//  raw, err := c.Do("MGET", "key1", "key2")
 //  if err != nil {
-//      // handle error
+//      // handle command error
+//      return
+//  }
+//  reply, err := redis.Values(raw)
+//  if err != nil {
+//      // handle conversion error
+//      return
 //  }
 //   if _, err := redis.Scan(reply, &value1, &value2); err != nil {
 //      // handle error

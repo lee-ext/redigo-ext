@@ -41,14 +41,14 @@ func NewScript(keyCount int, src string) *Script {
 	return &Script{keyCount, src, hex.EncodeToString(h.Sum(nil))}
 }
 
-func (s *Script) args(spec string, keysAndArgs []interface{}) []interface{} {
-	var args []interface{}
+func (s *Script) args(spec string, keysAndArgs []any) []any {
+	var args []any
 	if s.keyCount < 0 {
-		args = make([]interface{}, 1+len(keysAndArgs))
+		args = make([]any, 1+len(keysAndArgs))
 		args[0] = spec
 		copy(args[1:], keysAndArgs)
 	} else {
-		args = make([]interface{}, 2+len(keysAndArgs))
+		args = make([]any, 2+len(keysAndArgs))
 		args[0] = spec
 		args[1] = s.keyCount
 		copy(args[2:], keysAndArgs)
@@ -61,7 +61,7 @@ func (s *Script) Hash() string {
 	return s.hash
 }
 
-func (s *Script) DoContext(ctx context.Context, c Conn, keysAndArgs ...interface{}) (interface{}, error) {
+func (s *Script) DoContext(ctx context.Context, c Conn, keysAndArgs ...any) (any, error) {
 	cwt, ok := c.(ConnWithContext)
 	if !ok {
 		return nil, errContextNotSupported
@@ -77,7 +77,7 @@ func (s *Script) DoContext(ctx context.Context, c Conn, keysAndArgs ...interface
 // script using the EVALSHA command. If the command fails because the script is
 // not loaded, then Do evaluates the script using the EVAL command (thus
 // causing the script to load).
-func (s *Script) Do(c Conn, keysAndArgs ...interface{}) (interface{}, error) {
+func (s *Script) Do(c Conn, keysAndArgs ...any) (any, error) {
 	v, err := c.Do("EVALSHA", s.args(s.hash, keysAndArgs)...)
 	if err != nil && strings.HasPrefix(err.Error(), "NOSCRIPT ") {
 		v, err = c.Do("EVAL", s.args(s.src, keysAndArgs)...)
@@ -88,12 +88,12 @@ func (s *Script) Do(c Conn, keysAndArgs ...interface{}) (interface{}, error) {
 // SendHash evaluates the script without waiting for the reply. The script is
 // evaluated with the EVALSHA command. The application must ensure that the
 // script is loaded by a previous call to Send, Do or Load methods.
-func (s *Script) SendHash(c Conn, keysAndArgs ...interface{}) error {
+func (s *Script) SendHash(c Conn, keysAndArgs ...any) error {
 	return c.Send("EVALSHA", s.args(s.hash, keysAndArgs)...)
 }
 
 // Send evaluates the script without waiting for the reply.
-func (s *Script) Send(c Conn, keysAndArgs ...interface{}) error {
+func (s *Script) Send(c Conn, keysAndArgs ...any) error {
 	return c.Send("EVAL", s.args(s.src, keysAndArgs)...)
 }
 

@@ -522,7 +522,7 @@ func (ac *activeConn) Err() error {
 	return pc.c.Err()
 }
 
-func (ac *activeConn) DoContext(ctx context.Context, commandName string, args ...interface{}) (reply interface{}, err error) {
+func (ac *activeConn) DoContext(ctx context.Context, command string, args ...any) (reply any, err error) {
 	pc := ac.pc
 	if pc == nil {
 		return nil, errConnClosed
@@ -531,22 +531,22 @@ func (ac *activeConn) DoContext(ctx context.Context, commandName string, args ..
 	if !ok {
 		return nil, errContextNotSupported
 	}
-	ci := lookupCommandInfo(commandName)
+	ci := lookupCommandInfo(command)
 	ac.state = (ac.state | ci.Set) &^ ci.Clear
-	return cwt.DoContext(ctx, commandName, args...)
+	return cwt.DoContext(ctx, command, args...)
 }
 
-func (ac *activeConn) Do(commandName string, args ...interface{}) (reply interface{}, err error) {
+func (ac *activeConn) Do(command string, args ...any) (reply any, err error) {
 	pc := ac.pc
 	if pc == nil {
 		return nil, errConnClosed
 	}
-	ci := lookupCommandInfo(commandName)
+	ci := lookupCommandInfo(command)
 	ac.state = (ac.state | ci.Set) &^ ci.Clear
-	return pc.c.Do(commandName, args...)
+	return pc.c.Do(command, args...)
 }
 
-func (ac *activeConn) DoWithTimeout(timeout time.Duration, commandName string, args ...interface{}) (reply interface{}, err error) {
+func (ac *activeConn) DoWithTimeout(timeout time.Duration, command string, args ...any) (reply any, err error) {
 	pc := ac.pc
 	if pc == nil {
 		return nil, errConnClosed
@@ -555,19 +555,19 @@ func (ac *activeConn) DoWithTimeout(timeout time.Duration, commandName string, a
 	if !ok {
 		return nil, errTimeoutNotSupported
 	}
-	ci := lookupCommandInfo(commandName)
+	ci := lookupCommandInfo(command)
 	ac.state = (ac.state | ci.Set) &^ ci.Clear
-	return cwt.DoWithTimeout(timeout, commandName, args...)
+	return cwt.DoWithTimeout(timeout, command, args...)
 }
 
-func (ac *activeConn) Send(commandName string, args ...interface{}) error {
+func (ac *activeConn) Send(command string, args ...any) error {
 	pc := ac.pc
 	if pc == nil {
 		return errConnClosed
 	}
-	ci := lookupCommandInfo(commandName)
+	ci := lookupCommandInfo(command)
 	ac.state = (ac.state | ci.Set) &^ ci.Clear
-	return pc.c.Send(commandName, args...)
+	return pc.c.Send(command, args...)
 }
 
 func (ac *activeConn) Flush() error {
@@ -578,7 +578,7 @@ func (ac *activeConn) Flush() error {
 	return pc.c.Flush()
 }
 
-func (ac *activeConn) Receive() (reply interface{}, err error) {
+func (ac *activeConn) Receive() (reply any, err error) {
 	pc := ac.pc
 	if pc == nil {
 		return nil, errConnClosed
@@ -586,7 +586,7 @@ func (ac *activeConn) Receive() (reply interface{}, err error) {
 	return pc.c.Receive()
 }
 
-func (ac *activeConn) ReceiveContext(ctx context.Context) (reply interface{}, err error) {
+func (ac *activeConn) ReceiveContext(ctx context.Context) (reply any, err error) {
 	pc := ac.pc
 	if pc == nil {
 		return nil, errConnClosed
@@ -598,7 +598,7 @@ func (ac *activeConn) ReceiveContext(ctx context.Context) (reply interface{}, er
 	return cwt.ReceiveContext(ctx)
 }
 
-func (ac *activeConn) ReceiveWithTimeout(timeout time.Duration) (reply interface{}, err error) {
+func (ac *activeConn) ReceiveWithTimeout(timeout time.Duration) (reply any, err error) {
 	pc := ac.pc
 	if pc == nil {
 		return nil, errConnClosed
@@ -612,20 +612,20 @@ func (ac *activeConn) ReceiveWithTimeout(timeout time.Duration) (reply interface
 
 type errorConn struct{ err error }
 
-func (ec errorConn) Do(string, ...interface{}) (interface{}, error) { return nil, ec.err }
-func (ec errorConn) DoContext(context.Context, string, ...interface{}) (interface{}, error) {
+func (ec errorConn) Do(string, ...any) (any, error) { return nil, ec.err }
+func (ec errorConn) DoContext(context.Context, string, ...any) (any, error) {
 	return nil, ec.err
 }
-func (ec errorConn) DoWithTimeout(time.Duration, string, ...interface{}) (interface{}, error) {
+func (ec errorConn) DoWithTimeout(time.Duration, string, ...any) (any, error) {
 	return nil, ec.err
 }
-func (ec errorConn) Send(string, ...interface{}) error                     { return ec.err }
+func (ec errorConn) Send(string, ...any) error                     { return ec.err }
 func (ec errorConn) Err() error                                            { return ec.err }
 func (ec errorConn) Close() error                                          { return nil }
 func (ec errorConn) Flush() error                                          { return ec.err }
-func (ec errorConn) Receive() (interface{}, error)                         { return nil, ec.err }
-func (ec errorConn) ReceiveContext(context.Context) (interface{}, error)   { return nil, ec.err }
-func (ec errorConn) ReceiveWithTimeout(time.Duration) (interface{}, error) { return nil, ec.err }
+func (ec errorConn) Receive() (any, error)                         { return nil, ec.err }
+func (ec errorConn) ReceiveContext(context.Context) (any, error)   { return nil, ec.err }
+func (ec errorConn) ReceiveWithTimeout(time.Duration) (any, error) { return nil, ec.err }
 
 type idleList struct {
 	count       int

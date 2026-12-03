@@ -150,7 +150,16 @@ func (s *Server) watch(r io.Reader, ready chan error) {
 			}
 		}
 	}
-	if !listening {
+	if err := scn.Err(); err != nil {
+		err = fmt.Errorf("read Redis server output: %w", err)
+		if !listening {
+			ready <- err
+		} else {
+			_, _ = fmt.Fprintln(serverLog, err)
+		}
+		// Keep stdout draining until the server exits.
+		_, _ = io.Copy(io.Discard, r)
+	} else if !listening {
 		ready <- fmt.Errorf("server exited: %s", text)
 	}
 	if err := s.cmd.Wait(); err != nil {

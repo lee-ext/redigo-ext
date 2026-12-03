@@ -17,6 +17,7 @@ package redis
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"time"
 )
@@ -24,19 +25,14 @@ import (
 // ErrNil indicates that a reply value is nil.
 var ErrNil = errors.New("redigo: nil returned")
 
-// Int is a helper that converts a command reply to an integer. If err is not
-// equal to nil, then Int returns 0, err. Otherwise, Int converts the
-// reply to an int as follows:
+// Int converts a command reply to an int as follows:
 //
-//  Reply type    Result
-//  integer       int(reply), nil
-//  bulk string   parsed reply, nil
-//  nil           0, ErrNil
-//  other         0, error
-func Int(reply interface{}, err error) (int, error) {
-	if err != nil {
-		return 0, err
-	}
+//	Reply type    Result
+//	integer       int(reply), nil
+//	bulk string   parsed reply, nil
+//	nil           0, ErrNil
+//	other         0, error
+func Int(reply any) (int, error) {
 	switch reply := reply.(type) {
 	case int64:
 		x := int(reply)
@@ -55,19 +51,26 @@ func Int(reply interface{}, err error) (int, error) {
 	return 0, fmt.Errorf("redigo: unexpected type for Int, got type %T", reply)
 }
 
-// Int64 is a helper that converts a command reply to 64 bit integer. If err is
-// not equal to nil, then Int64 returns 0, err. Otherwise, Int64 converts the
-// reply to an int64 as follows:
-//
-//  Reply type    Result
-//  integer       reply, nil
-//  bulk string   parsed reply, nil
-//  nil           0, ErrNil
-//  other         0, error
-func Int64(reply interface{}, err error) (int64, error) {
+// Int32 converts an integer reply, returning strconv.ErrRange outside the int32 range.
+func Int32(reply any) (int32, error) {
+	value, err := Int64(reply)
 	if err != nil {
 		return 0, err
 	}
+	if value < math.MinInt32 || value > math.MaxInt32 {
+		return 0, strconv.ErrRange
+	}
+	return int32(value), nil
+}
+
+// Int64 converts a command reply to an int64 as follows:
+//
+//	Reply type    Result
+//	integer       reply, nil
+//	bulk string   parsed reply, nil
+//	nil           0, ErrNil
+//	other         0, error
+func Int64(reply any) (int64, error) {
 	switch reply := reply.(type) {
 	case int64:
 		return reply, nil
@@ -86,19 +89,14 @@ func errNegativeInt(v int64) error {
 	return fmt.Errorf("redigo: unexpected negative value %v for Uint64", v)
 }
 
-// Uint64 is a helper that converts a command reply to 64 bit unsigned integer.
-// If err is not equal to nil, then Uint64 returns 0, err. Otherwise, Uint64 converts the
-// reply to an uint64 as follows:
+// Uint64 converts a command reply to a uint64 as follows:
 //
-//  Reply type    Result
-//  +integer      reply, nil
-//  bulk string   parsed reply, nil
-//  nil           0, ErrNil
-//  other         0, error
-func Uint64(reply interface{}, err error) (uint64, error) {
-	if err != nil {
-		return 0, err
-	}
+//	Reply type    Result
+//	+integer      reply, nil
+//	bulk string   parsed reply, nil
+//	nil           0, ErrNil
+//	other         0, error
+func Uint64(reply any) (uint64, error) {
 	switch reply := reply.(type) {
 	case int64:
 		if reply < 0 {
@@ -116,18 +114,13 @@ func Uint64(reply interface{}, err error) (uint64, error) {
 	return 0, fmt.Errorf("redigo: unexpected type for Uint64, got type %T", reply)
 }
 
-// Float64 is a helper that converts a command reply to 64 bit float. If err is
-// not equal to nil, then Float64 returns 0, err. Otherwise, Float64 converts
-// the reply to a float64 as follows:
+// Float64 converts a command reply to a float64 as follows:
 //
-//  Reply type    Result
-//  bulk string   parsed reply, nil
-//  nil           0, ErrNil
-//  other         0, error
-func Float64(reply interface{}, err error) (float64, error) {
-	if err != nil {
-		return 0, err
-	}
+//	Reply type    Result
+//	bulk string   parsed reply, nil
+//	nil           0, ErrNil
+//	other         0, error
+func Float64(reply any) (float64, error) {
 	switch reply := reply.(type) {
 	case []byte:
 		n, err := strconv.ParseFloat(string(reply), 64)
@@ -140,19 +133,14 @@ func Float64(reply interface{}, err error) (float64, error) {
 	return 0, fmt.Errorf("redigo: unexpected type for Float64, got type %T", reply)
 }
 
-// String is a helper that converts a command reply to a string. If err is not
-// equal to nil, then String returns "", err. Otherwise String converts the
-// reply to a string as follows:
+// String converts a command reply to a string as follows:
 //
-//  Reply type      Result
-//  bulk string     string(reply), nil
-//  simple string   reply, nil
-//  nil             "",  ErrNil
-//  other           "",  error
-func String(reply interface{}, err error) (string, error) {
-	if err != nil {
-		return "", err
-	}
+//	Reply type      Result
+//	bulk string     string(reply), nil
+//	simple string   reply, nil
+//	nil             "",  ErrNil
+//	other           "",  error
+func String(reply any) (string, error) {
 	switch reply := reply.(type) {
 	case []byte:
 		return string(reply), nil
@@ -166,19 +154,14 @@ func String(reply interface{}, err error) (string, error) {
 	return "", fmt.Errorf("redigo: unexpected type for String, got type %T", reply)
 }
 
-// Bytes is a helper that converts a command reply to a slice of bytes. If err
-// is not equal to nil, then Bytes returns nil, err. Otherwise Bytes converts
-// the reply to a slice of bytes as follows:
+// Bytes converts a command reply to a byte slice as follows:
 //
-//  Reply type      Result
-//  bulk string     reply, nil
-//  simple string   []byte(reply), nil
-//  nil             nil, ErrNil
-//  other           nil, error
-func Bytes(reply interface{}, err error) ([]byte, error) {
-	if err != nil {
-		return nil, err
-	}
+//	Reply type      Result
+//	bulk string     reply, nil
+//	simple string   []byte(reply), nil
+//	nil             nil, ErrNil
+//	other           nil, error
+func Bytes(reply any) ([]byte, error) {
 	switch reply := reply.(type) {
 	case []byte:
 		return reply, nil
@@ -192,19 +175,14 @@ func Bytes(reply interface{}, err error) ([]byte, error) {
 	return nil, fmt.Errorf("redigo: unexpected type for Bytes, got type %T", reply)
 }
 
-// Bool is a helper that converts a command reply to a boolean. If err is not
-// equal to nil, then Bool returns false, err. Otherwise Bool converts the
-// reply to boolean as follows:
+// Bool converts a command reply to a bool as follows:
 //
-//  Reply type      Result
-//  integer         value != 0, nil
-//  bulk string     strconv.ParseBool(reply)
-//  nil             false, ErrNil
-//  other           false, error
-func Bool(reply interface{}, err error) (bool, error) {
-	if err != nil {
-		return false, err
-	}
+//	Reply type      Result
+//	integer         value != 0, nil
+//	bulk string     strconv.ParseBool(reply)
+//	nil             false, ErrNil
+//	other           false, error
+func Bool(reply any) (bool, error) {
 	switch reply := reply.(type) {
 	case int64:
 		return reply != 0, nil
@@ -218,25 +196,22 @@ func Bool(reply interface{}, err error) (bool, error) {
 	return false, fmt.Errorf("redigo: unexpected type for Bool, got type %T", reply)
 }
 
-// MultiBulk is a helper that converts an array command reply to a []interface{}.
+/*
+// MultiBulk is a helper that converts an array command reply to a []any.
 //
 // Deprecated: Use Values instead.
-func MultiBulk(reply interface{}, err error) ([]interface{}, error) { return Values(reply, err) }
+func MultiBulk(reply any) ([]any, error) { return Values(reply) }
+*/
 
-// Values is a helper that converts an array command reply to a []interface{}.
-// If err is not equal to nil, then Values returns nil, err. Otherwise, Values
-// converts the reply as follows:
+// Values converts a command reply to a slice of reply values as follows:
 //
-//  Reply type      Result
-//  array           reply, nil
-//  nil             nil, ErrNil
-//  other           nil, error
-func Values(reply interface{}, err error) ([]interface{}, error) {
-	if err != nil {
-		return nil, err
-	}
+//	Reply type      Result
+//	array           reply, nil
+//	nil             nil, ErrNil
+//	other           nil, error
+func Values(reply any) ([]any, error) {
 	switch reply := reply.(type) {
-	case []interface{}:
+	case []any:
 		return reply, nil
 	case nil:
 		return nil, ErrNil
@@ -246,12 +221,9 @@ func Values(reply interface{}, err error) ([]interface{}, error) {
 	return nil, fmt.Errorf("redigo: unexpected type for Values, got type %T", reply)
 }
 
-func sliceHelper(reply interface{}, err error, name string, makeSlice func(int), assign func(int, interface{}) error) error {
-	if err != nil {
-		return err
-	}
+func sliceHelper(reply any, name string, makeSlice func(int), assign func(int, any) error) error {
 	switch reply := reply.(type) {
-	case []interface{}:
+	case []any:
 		makeSlice(len(reply))
 		for i := range reply {
 			if reply[i] == nil {
@@ -270,13 +242,11 @@ func sliceHelper(reply interface{}, err error, name string, makeSlice func(int),
 	return fmt.Errorf("redigo: unexpected type for %s, got type %T", name, reply)
 }
 
-// Float64s is a helper that converts an array command reply to a []float64. If
-// err is not equal to nil, then Float64s returns nil, err. Nil array items are
-// converted to 0 in the output slice. Floats64 returns an error if an array
-// item is not a bulk string or nil.
-func Float64s(reply interface{}, err error) ([]float64, error) {
+// Float64s converts an array of bulk strings to a []float64.
+// Null items become zero.
+func Float64s(reply any) ([]float64, error) {
 	var result []float64
-	err = sliceHelper(reply, err, "Float64s", func(n int) { result = make([]float64, n) }, func(i int, v interface{}) error {
+	err := sliceHelper(reply, "Float64s", func(n int) { result = make([]float64, n) }, func(i int, v any) error {
 		switch v := v.(type) {
 		case []byte:
 			f, err := strconv.ParseFloat(string(v), 64)
@@ -291,13 +261,11 @@ func Float64s(reply interface{}, err error) ([]float64, error) {
 	return result, err
 }
 
-// Strings is a helper that converts an array command reply to a []string. If
-// err is not equal to nil, then Strings returns nil, err. Nil array items are
-// converted to "" in the output slice. Strings returns an error if an array
-// item is not a bulk string or nil.
-func Strings(reply interface{}, err error) ([]string, error) {
+// Strings converts an array of bulk or simple strings to a []string.
+// Null items become empty strings.
+func Strings(reply any) ([]string, error) {
 	var result []string
-	err = sliceHelper(reply, err, "Strings", func(n int) { result = make([]string, n) }, func(i int, v interface{}) error {
+	err := sliceHelper(reply, "Strings", func(n int) { result = make([]string, n) }, func(i int, v any) error {
 		switch v := v.(type) {
 		case string:
 			result[i] = v
@@ -314,13 +282,11 @@ func Strings(reply interface{}, err error) ([]string, error) {
 	return result, err
 }
 
-// ByteSlices is a helper that converts an array command reply to a [][]byte.
-// If err is not equal to nil, then ByteSlices returns nil, err. Nil array
-// items are stay nil. ByteSlices returns an error if an array item is not a
-// bulk string or nil.
-func ByteSlices(reply interface{}, err error) ([][]byte, error) {
+// ByteSlices converts an array of bulk strings to a [][]byte.
+// Null items remain nil.
+func ByteSlices(reply any) ([][]byte, error) {
 	var result [][]byte
-	err = sliceHelper(reply, err, "ByteSlices", func(n int) { result = make([][]byte, n) }, func(i int, v interface{}) error {
+	err := sliceHelper(reply, "ByteSlices", func(n int) { result = make([][]byte, n) }, func(i int, v any) error {
 		switch v := v.(type) {
 		case []byte:
 			result[i] = v
@@ -334,13 +300,11 @@ func ByteSlices(reply interface{}, err error) ([][]byte, error) {
 	return result, err
 }
 
-// Int64s is a helper that converts an array command reply to a []int64.
-// If err is not equal to nil, then Int64s returns nil, err. Nil array
-// items are stay nil. Int64s returns an error if an array item is not a
-// bulk string or nil.
-func Int64s(reply interface{}, err error) ([]int64, error) {
+// Int64s converts an array of integer replies or bulk strings to a []int64.
+// Null items become zero.
+func Int64s(reply any) ([]int64, error) {
 	var result []int64
-	err = sliceHelper(reply, err, "Int64s", func(n int) { result = make([]int64, n) }, func(i int, v interface{}) error {
+	err := sliceHelper(reply, "Int64s", func(n int) { result = make([]int64, n) }, func(i int, v any) error {
 		switch v := v.(type) {
 		case int64:
 			result[i] = v
@@ -358,13 +322,11 @@ func Int64s(reply interface{}, err error) ([]int64, error) {
 	return result, err
 }
 
-// Ints is a helper that converts an array command reply to a []int.
-// If err is not equal to nil, then Ints returns nil, err. Nil array
-// items are stay nil. Ints returns an error if an array item is not a
-// bulk string or nil.
-func Ints(reply interface{}, err error) ([]int, error) {
+// Ints converts an array of integer replies or bulk strings to a []int.
+// Null items become zero.
+func Ints(reply any) ([]int, error) {
 	var result []int
-	err = sliceHelper(reply, err, "Ints", func(n int) { result = make([]int, n) }, func(i int, v interface{}) error {
+	err := sliceHelper(reply, "Ints", func(n int) { result = make([]int, n) }, func(i int, v any) error {
 		switch v := v.(type) {
 		case int64:
 			n := int(v)
@@ -387,8 +349,8 @@ func Ints(reply interface{}, err error) ([]int, error) {
 }
 
 // mapHelper builds a map from the data in reply.
-func mapHelper(reply interface{}, err error, name string, makeMap func(int), assign func(key string, value interface{}) error) error {
-	values, err := Values(reply, err)
+func mapHelper(reply any, name string, makeMap func(int), assign func(key string, value any) error) error {
+	values, err := Values(reply)
 	if err != nil {
 		return err
 	}
@@ -412,15 +374,16 @@ func mapHelper(reply interface{}, err error, name string, makeMap func(int), ass
 	return nil
 }
 
+/*
 // StringMap is a helper that converts an array of strings (alternating key, value)
 // into a map[string]string. The HGETALL and CONFIG GET commands return replies in this format.
 // Requires an even number of values in result.
-func StringMap(reply interface{}, err error) (map[string]string, error) {
+func StringMap(reply any) (map[string]string, error) {
 	var result map[string]string
-	err = mapHelper(reply, err, "StringMap",
+	err := mapHelper(reply, "StringMap",
 		func(n int) {
 			result = make(map[string]string, n)
-		}, func(key string, v interface{}) error {
+		}, func(key string, v any) error {
 			value, ok := v.([]byte)
 			if !ok {
 				return fmt.Errorf("redigo: StringMap for %q not a bulk string value, got %T", key, v)
@@ -438,13 +401,13 @@ func StringMap(reply interface{}, err error) (map[string]string, error) {
 // IntMap is a helper that converts an array of strings (alternating key, value)
 // into a map[string]int. The HGETALL commands return replies in this format.
 // Requires an even number of values in result.
-func IntMap(result interface{}, err error) (map[string]int, error) {
+func IntMap(result any) (map[string]int, error) {
 	var m map[string]int
-	err = mapHelper(result, err, "IntMap",
+	err := mapHelper(result, "IntMap",
 		func(n int) {
 			m = make(map[string]int, n)
-		}, func(key string, v interface{}) error {
-			value, err := Int(v, nil)
+		}, func(key string, v any) error {
+			value, err := Int(v)
 			if err != nil {
 				return err
 			}
@@ -461,13 +424,13 @@ func IntMap(result interface{}, err error) (map[string]int, error) {
 // Int64Map is a helper that converts an array of strings (alternating key, value)
 // into a map[string]int64. The HGETALL commands return replies in this format.
 // Requires an even number of values in result.
-func Int64Map(result interface{}, err error) (map[string]int64, error) {
+func Int64Map(result any) (map[string]int64, error) {
 	var m map[string]int64
-	err = mapHelper(result, err, "Int64Map",
+	err := mapHelper(result, "Int64Map",
 		func(n int) {
 			m = make(map[string]int64, n)
-		}, func(key string, v interface{}) error {
-			value, err := Int64(v, nil)
+		}, func(key string, v any) error {
+			value, err := Int64(v)
 			if err != nil {
 				return err
 			}
@@ -481,16 +444,18 @@ func Int64Map(result interface{}, err error) (map[string]int64, error) {
 	return m, err
 }
 
+*/
+
 // Float64Map is a helper that converts an array of strings (alternating key, value)
 // into a map[string]float64. The HGETALL commands return replies in this format.
 // Requires an even number of values in result.
-func Float64Map(result interface{}, err error) (map[string]float64, error) {
+func Float64Map(result any) (map[string]float64, error) {
 	var m map[string]float64
-	err = mapHelper(result, err, "Float64Map",
+	err := mapHelper(result, "Float64Map",
 		func(n int) {
 			m = make(map[string]float64, n)
-		}, func(key string, v interface{}) error {
-			value, err := Float64(v, nil)
+		}, func(key string, v any) error {
+			value, err := Float64(v)
 			if err != nil {
 				return err
 			}
@@ -506,8 +471,8 @@ func Float64Map(result interface{}, err error) (map[string]float64, error) {
 
 // Positions is a helper that converts an array of positions (lat, long)
 // into a [][2]float64. The GEOPOS command returns replies in this format.
-func Positions(result interface{}, err error) ([]*[2]float64, error) {
-	values, err := Values(result, err)
+func Positions(result any) ([]*[2]float64, error) {
+	values, err := Values(result)
 	if err != nil {
 		return nil, err
 	}
@@ -517,7 +482,7 @@ func Positions(result interface{}, err error) ([]*[2]float64, error) {
 			continue
 		}
 
-		p, ok := values[i].([]interface{})
+		p, ok := values[i].([]any)
 		if !ok {
 			return nil, fmt.Errorf("redigo: unexpected element type for interface slice, got type %T", values[i])
 		}
@@ -526,12 +491,12 @@ func Positions(result interface{}, err error) ([]*[2]float64, error) {
 			return nil, fmt.Errorf("redigo: unexpected number of values for a member position, got %d", len(p))
 		}
 
-		lat, err := Float64(p[0], nil)
+		lat, err := Float64(p[0])
 		if err != nil {
 			return nil, err
 		}
 
-		long, err := Float64(p[1], nil)
+		long, err := Float64(p[1])
 		if err != nil {
 			return nil, err
 		}
@@ -541,13 +506,11 @@ func Positions(result interface{}, err error) ([]*[2]float64, error) {
 	return positions, nil
 }
 
-// Uint64s is a helper that converts an array command reply to a []uint64.
-// If err is not equal to nil, then Uint64s returns nil, err. Nil array
-// items are stay nil. Uint64s returns an error if an array item is not a
-// bulk string or nil.
-func Uint64s(reply interface{}, err error) ([]uint64, error) {
+// Uint64s converts an array of uint64 values or bulk strings to a []uint64.
+// Null items become zero.
+func Uint64s(reply any) ([]uint64, error) {
 	var result []uint64
-	err = sliceHelper(reply, err, "Uint64s", func(n int) { result = make([]uint64, n) }, func(i int, v interface{}) error {
+	err := sliceHelper(reply, "Uint64s", func(n int) { result = make([]uint64, n) }, func(i int, v any) error {
 		switch v := v.(type) {
 		case uint64:
 			result[i] = v
@@ -568,13 +531,13 @@ func Uint64s(reply interface{}, err error) ([]uint64, error) {
 // Uint64Map is a helper that converts an array of strings (alternating key, value)
 // into a map[string]uint64. The HGETALL commands return replies in this format.
 // Requires an even number of values in result.
-func Uint64Map(result interface{}, err error) (map[string]uint64, error) {
+func Uint64Map(result any) (map[string]uint64, error) {
 	var m map[string]uint64
-	err = mapHelper(result, err, "Uint64Map",
+	err := mapHelper(result, "Uint64Map",
 		func(n int) {
 			m = make(map[string]uint64, n)
-		}, func(key string, v interface{}) error {
-			value, err := Uint64(v, nil)
+		}, func(key string, v any) error {
+			value, err := Uint64(v)
 			if err != nil {
 				return err
 			}
@@ -590,14 +553,14 @@ func Uint64Map(result interface{}, err error) (map[string]uint64, error) {
 
 // SlowLogs is a helper that parse the SLOWLOG GET command output and
 // return the array of SlowLog
-func SlowLogs(result interface{}, err error) ([]SlowLog, error) {
-	rawLogs, err := Values(result, err)
+func SlowLogs(result any) ([]SlowLog, error) {
+	rawLogs, err := Values(result)
 	if err != nil {
 		return nil, err
 	}
 	logs := make([]SlowLog, len(rawLogs))
 	for i, e := range rawLogs {
-		rawLog, ok := e.([]interface{})
+		rawLog, ok := e.([]any)
 		if !ok {
 			return nil, fmt.Errorf("redigo: slowlog element is not an array, got %T", e)
 		}
@@ -625,18 +588,18 @@ func SlowLogs(result interface{}, err error) ([]SlowLog, error) {
 
 		log.ExecutionTime = time.Duration(duration) * time.Microsecond
 
-		log.Args, err = Strings(rawLog[3], nil)
+		log.Args, err = Strings(rawLog[3])
 		if err != nil {
 			return nil, fmt.Errorf("redigo: slowlog element[3] is not array of strings: %w", err)
 		}
 
 		if len(rawLog) >= 6 {
-			log.ClientAddr, err = String(rawLog[4], nil)
+			log.ClientAddr, err = String(rawLog[4])
 			if err != nil {
 				return nil, fmt.Errorf("redigo: slowlog element[4] is not a string: %w", err)
 			}
 
-			log.ClientName, err = String(rawLog[5], nil)
+			log.ClientName, err = String(rawLog[5])
 			if err != nil {
 				return nil, fmt.Errorf("redigo: slowlog element[5] is not a string: %w", err)
 			}
@@ -648,15 +611,15 @@ func SlowLogs(result interface{}, err error) ([]SlowLog, error) {
 
 // Latencies is a helper that parses the LATENCY LATEST command output and
 // return the slice of Latency values.
-func Latencies(result interface{}, err error) ([]Latency, error) {
-	rawLatencies, err := Values(result, err)
+func Latencies(result any) ([]Latency, error) {
+	rawLatencies, err := Values(result)
 	if err != nil {
 		return nil, err
 	}
 
 	latencies := make([]Latency, len(rawLatencies))
 	for i, e := range rawLatencies {
-		rawLatency, ok := e.([]interface{})
+		rawLatency, ok := e.([]any)
 		if !ok {
 			return nil, fmt.Errorf("redigo: latencies element is not slice, got %T", e)
 		}
@@ -666,7 +629,7 @@ func Latencies(result interface{}, err error) ([]Latency, error) {
 			return nil, fmt.Errorf("redigo: latencies element has %d elements, expected 4", len(rawLatency))
 		}
 
-		event.Name, err = String(rawLatency[0], nil)
+		event.Name, err = String(rawLatency[0])
 		if err != nil {
 			return nil, fmt.Errorf("redigo: latencies element[0] is not a string: %w", err)
 		}
@@ -700,15 +663,15 @@ func Latencies(result interface{}, err error) ([]Latency, error) {
 
 // LatencyHistories is a helper that parse the LATENCY HISTORY command output and
 // returns a LatencyHistory slice.
-func LatencyHistories(result interface{}, err error) ([]LatencyHistory, error) {
-	rawLogs, err := Values(result, err)
+func LatencyHistories(result any) ([]LatencyHistory, error) {
+	rawLogs, err := Values(result)
 	if err != nil {
 		return nil, err
 	}
 
 	latencyHistories := make([]LatencyHistory, len(rawLogs))
 	for i, e := range rawLogs {
-		rawLog, ok := e.([]interface{})
+		rawLog, ok := e.([]any)
 		if !ok {
 			return nil, fmt.Errorf("redigo: latency history element is not an slice, got %T", e)
 		}

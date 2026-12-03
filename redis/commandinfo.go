@@ -47,9 +47,9 @@ func init() {
 	}
 }
 
-func lookupCommandInfo(commandName string) commandInfo {
-	if ci, ok := commandInfos[commandName]; ok {
+func lookupCommandInfo(command string) commandInfo {
+	if ci, ok := commandInfos[command]; ok {
 		return ci
 	}
-	return commandInfos[strings.ToUpper(commandName)]
+	return commandInfos[strings.ToUpper(command)]
 }

@@ -286,7 +286,7 @@ func DialContext(ctx context.Context, network, address string, options ...DialOp
 	}
 
 	if do.password != "" {
-		authArgs := make([]interface{}, 0, 2)
+		authArgs := make([]any, 0, 2)
 		if do.username != "" {
 			authArgs = append(authArgs, do.username)
 		}
@@ -482,7 +482,7 @@ func (c *conn) writeFloat64(n float64) error {
 	return c.writeBytes(strconv.AppendFloat(c.numScratch[:0], n, 'g', -1, 64))
 }
 
-func (c *conn) writeCommand(cmd string, args []interface{}) error {
+func (c *conn) writeCommand(cmd string, args []any) error {
 	if err := c.writeLen('*', 1+len(args)); err != nil {
 		return err
 	}
@@ -497,7 +497,7 @@ func (c *conn) writeCommand(cmd string, args []interface{}) error {
 	return nil
 }
 
-func (c *conn) writeArg(arg interface{}, argumentTypeOK bool) (err error) {
+func (c *conn) writeArg(arg any, argumentTypeOK bool) (err error) {
 	switch arg := arg.(type) {
 	case string:
 		return c.writeString(arg)
@@ -591,7 +591,7 @@ func parseLen(p []byte) (int, error) {
 }
 
 // parseInt parses an integer reply.
-func parseInt(p []byte) (interface{}, error) {
+func parseInt(p []byte) (any, error) {
 	if len(p) == 0 {
 		return 0, protocolError("malformed integer")
 	}
@@ -621,11 +621,11 @@ func parseInt(p []byte) (interface{}, error) {
 }
 
 var (
-	okReply   interface{} = "OK"
-	pongReply interface{} = "PONG"
+	okReply   any = "OK"
+	pongReply any = "PONG"
 )
 
-func (c *conn) readReply() (interface{}, error) {
+func (c *conn) readReply() (any, error) {
 	line, err := c.readLine()
 	if err != nil {
 		return nil, err
@@ -670,7 +670,7 @@ func (c *conn) readReply() (interface{}, error) {
 		if n < 0 || err != nil {
 			return nil, err
 		}
-		r := make([]interface{}, n)
+		r := make([]any, n)
 		for i := range r {
 			r[i], err = c.readReply()
 			if err != nil {
@@ -682,7 +682,7 @@ func (c *conn) readReply() (interface{}, error) {
 	return nil, protocolError("unexpected response line")
 }
 
-func (c *conn) Send(cmd string, args ...interface{}) error {
+func (c *conn) Send(cmd string, args ...any) error {
 	c.mu.Lock()
 	c.pending += 1
 	c.mu.Unlock()
@@ -709,11 +709,11 @@ func (c *conn) Flush() error {
 	return nil
 }
 
-func (c *conn) Receive() (interface{}, error) {
+func (c *conn) Receive() (any, error) {
 	return c.ReceiveWithTimeout(c.readTimeout)
 }
 
-func (c *conn) ReceiveContext(ctx context.Context) (interface{}, error) {
+func (c *conn) ReceiveContext(ctx context.Context) (any, error) {
 	var realTimeout time.Duration
 	if dl, ok := ctx.Deadline(); ok {
 		timeout := time.Until(dl)
@@ -728,7 +728,7 @@ func (c *conn) ReceiveContext(ctx context.Context) (interface{}, error) {
 		realTimeout = c.readTimeout
 	}
 	endch := make(chan struct{})
-	var r interface{}
+	var r any
 	var e error
 	go func() {
 		defer close(endch)
@@ -743,7 +743,7 @@ func (c *conn) ReceiveContext(ctx context.Context) (interface{}, error) {
 	}
 }
 
-func (c *conn) ReceiveWithTimeout(timeout time.Duration) (reply interface{}, err error) {
+func (c *conn) ReceiveWithTimeout(timeout time.Duration) (reply any, err error) {
 	var deadline time.Time
 	if timeout != 0 {
 		deadline = time.Now().Add(timeout)
@@ -773,11 +773,11 @@ func (c *conn) ReceiveWithTimeout(timeout time.Duration) (reply interface{}, err
 	return
 }
 
-func (c *conn) Do(cmd string, args ...interface{}) (interface{}, error) {
+func (c *conn) Do(cmd string, args ...any) (any, error) {
 	return c.DoWithTimeout(c.readTimeout, cmd, args...)
 }
 
-func (c *conn) DoContext(ctx context.Context, cmd string, args ...interface{}) (interface{}, error) {
+func (c *conn) DoContext(ctx context.Context, cmd string, args ...any) (any, error) {
 	var realTimeout time.Duration
 	if dl, ok := ctx.Deadline(); ok {
 		timeout := time.Until(dl)
@@ -792,7 +792,7 @@ func (c *conn) DoContext(ctx context.Context, cmd string, args ...interface{}) (
 		realTimeout = c.readTimeout
 	}
 	endch := make(chan struct{})
-	var r interface{}
+	var r any
 	var e error
 	go func() {
 		defer close(endch)
@@ -807,7 +807,7 @@ func (c *conn) DoContext(ctx context.Context, cmd string, args ...interface{}) (
 	}
 }
 
-func (c *conn) DoWithTimeout(readTimeout time.Duration, cmd string, args ...interface{}) (interface{}, error) {
+func (c *conn) DoWithTimeout(readTimeout time.Duration, cmd string, args ...any) (any, error) {
 	c.mu.Lock()
 	pending := c.pending
 	c.pending = 0
@@ -842,7 +842,7 @@ func (c *conn) DoWithTimeout(readTimeout time.Duration, cmd string, args ...inte
 	}
 
 	if cmd == "" {
-		reply := make([]interface{}, pending)
+		reply := make([]any, pending)
 		for i := range reply {
 			r, e := c.readReply()
 			if e != nil {
@@ -854,7 +854,7 @@ func (c *conn) DoWithTimeout(readTimeout time.Duration, cmd string, args ...inte
 	}
 
 	var err error
-	var reply interface{}
+	var reply any
 	for i := 0; i <= pending; i++ {
 		var e error
 		if reply, e = c.readReply(); e != nil {

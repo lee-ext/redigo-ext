@@ -35,16 +35,16 @@ type Conn interface {
 
 	// Do sends a command to the server and returns the received reply.
 	// This function will use the timeout which was set when the connection is created
-	Do(commandName string, args ...interface{}) (reply interface{}, err error)
+	Do(command string, args ...any) (reply any, err error)
 
 	// Send writes the command to the client's output buffer.
-	Send(commandName string, args ...interface{}) error
+	Send(command string, args ...any) error
 
 	// Flush flushes the output buffer to the Redis server.
 	Flush() error
 
 	// Receive receives a single reply from the Redis server
-	Receive() (reply interface{}, err error)
+	Receive() (reply any, err error)
 }
 
 // Argument is the interface implemented by an object which wants to control how
@@ -53,7 +53,7 @@ type Argument interface {
 	// RedisArg returns a value to be encoded as a bulk string per the
 	// conversions listed in the section 'Executing Commands'.
 	// Implementations should typically return a []byte or string.
-	RedisArg() interface{}
+	RedisArg() any
 }
 
 // Scanner is implemented by an object which wants to control its value is
@@ -64,7 +64,7 @@ type Scanner interface {
 	//
 	// An error should be returned if the value cannot be stored without
 	// loss of information.
-	RedisScan(src interface{}) error
+	RedisScan(src any) error
 }
 
 // ConnWithTimeout is an optional interface that allows the caller to override
@@ -86,11 +86,11 @@ type ConnWithTimeout interface {
 
 	// DoWithTimeout sends a command to the server and returns the received reply.
 	// The timeout overrides the readtimeout set when dialing the connection.
-	DoWithTimeout(timeout time.Duration, commandName string, args ...interface{}) (reply interface{}, err error)
+	DoWithTimeout(timeout time.Duration, command string, args ...any) (reply any, err error)
 
 	// ReceiveWithTimeout receives a single reply from the Redis server.
 	// The timeout overrides the readtimeout set when dialing the connection.
-	ReceiveWithTimeout(timeout time.Duration) (reply interface{}, err error)
+	ReceiveWithTimeout(timeout time.Duration) (reply any, err error)
 }
 
 // ConnWithContext is an optional interface that allows the caller to control the command's life with context.
@@ -103,7 +103,7 @@ type ConnWithContext interface {
 	// DialReadTimeout() timeout return err can be checked by errors.Is(err, os.ErrDeadlineExceeded).
 	// ctx timeout return err context.DeadlineExceeded.
 	// ctx canceled return err context.Canceled.
-	DoContext(ctx context.Context, commandName string, args ...interface{}) (reply interface{}, err error)
+	DoContext(ctx context.Context, command string, args ...any) (reply any, err error)
 
 	// ReceiveContext receives a single reply from the Redis server.
 	// min(ctx,DialReadTimeout()) will be used as the deadline.
@@ -111,7 +111,7 @@ type ConnWithContext interface {
 	// DialReadTimeout() timeout return err can be checked by errors.Is(err, os.ErrDeadlineExceeded).
 	// ctx timeout return err context.DeadlineExceeded.
 	// ctx canceled return err context.Canceled.
-	ReceiveContext(ctx context.Context) (reply interface{}, err error)
+	ReceiveContext(ctx context.Context) (reply any, err error)
 }
 
 var errTimeoutNotSupported = errors.New("redis: connection does not support ConnWithTimeout")
@@ -123,7 +123,7 @@ var errContextNotSupported = errors.New("redis: connection does not support Conn
 // DialReadTimeout() timeout return err can be checked by errors.Is(err, os.ErrDeadlineExceeded).
 // ctx timeout return err context.DeadlineExceeded.
 // ctx canceled return err context.Canceled.
-func DoContext(c Conn, ctx context.Context, cmd string, args ...interface{}) (interface{}, error) {
+func DoContext(c Conn, ctx context.Context, cmd string, args ...any) (any, error) {
 	cwt, ok := c.(ConnWithContext)
 	if !ok {
 		return nil, errContextNotSupported
@@ -134,7 +134,7 @@ func DoContext(c Conn, ctx context.Context, cmd string, args ...interface{}) (in
 // DoWithTimeout executes a Redis command with the specified read timeout. If
 // the connection does not satisfy the ConnWithTimeout interface, then an error
 // is returned.
-func DoWithTimeout(c Conn, timeout time.Duration, cmd string, args ...interface{}) (interface{}, error) {
+func DoWithTimeout(c Conn, timeout time.Duration, cmd string, args ...any) (any, error) {
 	cwt, ok := c.(ConnWithTimeout)
 	if !ok {
 		return nil, errTimeoutNotSupported
@@ -148,7 +148,7 @@ func DoWithTimeout(c Conn, timeout time.Duration, cmd string, args ...interface{
 // DialReadTimeout() timeout return err can be checked by strings.Contains(e.Error(), "io/timeout").
 // ctx timeout return err context.DeadlineExceeded.
 // ctx canceled return err context.Canceled.
-func ReceiveContext(c Conn, ctx context.Context) (interface{}, error) {
+func ReceiveContext(c Conn, ctx context.Context) (any, error) {
 	cwt, ok := c.(ConnWithContext)
 	if !ok {
 		return nil, errContextNotSupported
@@ -159,7 +159,7 @@ func ReceiveContext(c Conn, ctx context.Context) (interface{}, error) {
 // ReceiveWithTimeout receives a reply with the specified read timeout. If the
 // connection does not satisfy the ConnWithTimeout interface, then an error is
 // returned.
-func ReceiveWithTimeout(c Conn, timeout time.Duration) (interface{}, error) {
+func ReceiveWithTimeout(c Conn, timeout time.Duration) (any, error) {
 	cwt, ok := c.(ConnWithTimeout)
 	if !ok {
 		return nil, errTimeoutNotSupported

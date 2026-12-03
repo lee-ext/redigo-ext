@@ -87,60 +87,60 @@ type durationArg struct {
 	time.Duration
 }
 
-func (t durationArg) RedisArg() interface{} {
+func (t durationArg) RedisArg() any {
 	return t.Seconds()
 }
 
 type recursiveArg int
 
-func (v recursiveArg) RedisArg() interface{} { return v }
+func (v recursiveArg) RedisArg() any { return v }
 
 var writeTests = []struct {
-	args     []interface{}
+	args     []any
 	expected string
 }{
 	{
-		[]interface{}{"SET", "key", "value"},
+		[]any{"SET", "key", "value"},
 		"*3\r\n$3\r\nSET\r\n$3\r\nkey\r\n$5\r\nvalue\r\n",
 	},
 	{
-		[]interface{}{"SET", "key", "value"},
+		[]any{"SET", "key", "value"},
 		"*3\r\n$3\r\nSET\r\n$3\r\nkey\r\n$5\r\nvalue\r\n",
 	},
 	{
-		[]interface{}{"SET", "key", byte(100)},
+		[]any{"SET", "key", byte(100)},
 		"*3\r\n$3\r\nSET\r\n$3\r\nkey\r\n$3\r\n100\r\n",
 	},
 	{
-		[]interface{}{"SET", "key", 100},
+		[]any{"SET", "key", 100},
 		"*3\r\n$3\r\nSET\r\n$3\r\nkey\r\n$3\r\n100\r\n",
 	},
 	{
-		[]interface{}{"SET", "key", int64(math.MinInt64)},
+		[]any{"SET", "key", int64(math.MinInt64)},
 		"*3\r\n$3\r\nSET\r\n$3\r\nkey\r\n$20\r\n-9223372036854775808\r\n",
 	},
 	{
-		[]interface{}{"SET", "key", float64(1349673917.939762)},
+		[]any{"SET", "key", float64(1349673917.939762)},
 		"*3\r\n$3\r\nSET\r\n$3\r\nkey\r\n$21\r\n1.349673917939762e+09\r\n",
 	},
 	{
-		[]interface{}{"SET", "key", ""},
+		[]any{"SET", "key", ""},
 		"*3\r\n$3\r\nSET\r\n$3\r\nkey\r\n$0\r\n\r\n",
 	},
 	{
-		[]interface{}{"SET", "key", nil},
+		[]any{"SET", "key", nil},
 		"*3\r\n$3\r\nSET\r\n$3\r\nkey\r\n$0\r\n\r\n",
 	},
 	{
-		[]interface{}{"SET", "key", durationArg{time.Minute}},
+		[]any{"SET", "key", durationArg{time.Minute}},
 		"*3\r\n$3\r\nSET\r\n$3\r\nkey\r\n$2\r\n60\r\n",
 	},
 	{
-		[]interface{}{"SET", "key", recursiveArg(123)},
+		[]any{"SET", "key", recursiveArg(123)},
 		"*3\r\n$3\r\nSET\r\n$3\r\nkey\r\n$3\r\n123\r\n",
 	},
 	{
-		[]interface{}{"ECHO", true, false},
+		[]any{"ECHO", true, false},
 		"*3\r\n$4\r\nECHO\r\n$1\r\n1\r\n$1\r\n0\r\n",
 	},
 }
@@ -166,7 +166,7 @@ var errorSentinel = &struct{}{}
 
 var readTests = []struct {
 	reply    string
-	expected interface{}
+	expected any
 }{
 	{
 		"+OK\r\n",
@@ -202,7 +202,7 @@ var readTests = []struct {
 	},
 	{
 		"*0\r\n",
-		[]interface{}{},
+		[]any{},
 	},
 	{
 		"*-1\r\n",
@@ -210,11 +210,11 @@ var readTests = []struct {
 	},
 	{
 		"*4\r\n$3\r\nfoo\r\n$3\r\nbar\r\n$5\r\nHello\r\n$5\r\nWorld\r\n",
-		[]interface{}{[]byte("foo"), []byte("bar"), []byte("Hello"), []byte("World")},
+		[]any{[]byte("foo"), []byte("bar"), []byte("Hello"), []byte("World")},
 	},
 	{
 		"*3\r\n$3\r\nfoo\r\n$-1\r\n$3\r\nbar\r\n",
-		[]interface{}{[]byte("foo"), nil, []byte("bar")},
+		[]any{[]byte("foo"), nil, []byte("bar")},
 	},
 
 	{
@@ -304,61 +304,61 @@ func TestReadString(t *testing.T) {
 }
 
 var testCommands = []struct {
-	args     []interface{}
-	expected interface{}
+	args     []any
+	expected any
 }{
 	{
-		[]interface{}{"PING"},
+		[]any{"PING"},
 		"PONG",
 	},
 	{
-		[]interface{}{"SET", "foo", "bar"},
+		[]any{"SET", "foo", "bar"},
 		"OK",
 	},
 	{
-		[]interface{}{"GET", "foo"},
+		[]any{"GET", "foo"},
 		[]byte("bar"),
 	},
 	{
-		[]interface{}{"GET", "nokey"},
+		[]any{"GET", "nokey"},
 		nil,
 	},
 	{
-		[]interface{}{"MGET", "nokey", "foo"},
-		[]interface{}{nil, []byte("bar")},
+		[]any{"MGET", "nokey", "foo"},
+		[]any{nil, []byte("bar")},
 	},
 	{
-		[]interface{}{"INCR", "mycounter"},
+		[]any{"INCR", "mycounter"},
 		int64(1),
 	},
 	{
-		[]interface{}{"LPUSH", "mylist", "foo"},
+		[]any{"LPUSH", "mylist", "foo"},
 		int64(1),
 	},
 	{
-		[]interface{}{"LPUSH", "mylist", "bar"},
+		[]any{"LPUSH", "mylist", "bar"},
 		int64(2),
 	},
 	{
-		[]interface{}{"LRANGE", "mylist", 0, -1},
-		[]interface{}{[]byte("bar"), []byte("foo")},
+		[]any{"LRANGE", "mylist", 0, -1},
+		[]any{[]byte("bar"), []byte("foo")},
 	},
 	{
-		[]interface{}{"MULTI"},
+		[]any{"MULTI"},
 		"OK",
 	},
 	{
-		[]interface{}{"LRANGE", "mylist", 0, -1},
+		[]any{"LRANGE", "mylist", 0, -1},
 		"QUEUED",
 	},
 	{
-		[]interface{}{"PING"},
+		[]any{"PING"},
 		"QUEUED",
 	},
 	{
-		[]interface{}{"EXEC"},
-		[]interface{}{
-			[]interface{}{[]byte("bar"), []byte("foo")},
+		[]any{"EXEC"},
+		[]any{
+			[]any{[]byte("bar"), []byte("foo")},
 			"PONG",
 		},
 	},
@@ -421,10 +421,12 @@ func TestBlankCommand(t *testing.T) {
 			t.Fatalf("Send(%v) returned error %v", cmd.args, err)
 		}
 	}
-	reply, err := redis.Values(c.Do(""))
+	raw, err := c.Do("")
 	if err != nil {
 		t.Fatalf("Do() returned error %v", err)
 	}
+	reply, err := redis.Values(raw)
+	require.NoError(t, err)
 	if len(reply) != len(testCommands) {
 		t.Fatalf("len(reply)=%d, want %d", len(reply), len(testCommands))
 	}
@@ -865,7 +867,7 @@ func TestDialClientName(t *testing.T) {
 		t.Fatalf("CLIENT GETNAME returned error %v", err)
 	}
 
-	vs, err := redis.String(v, nil)
+	vs, err := redis.String(v)
 	if err != nil {
 		t.Fatalf("String(v) returned error %v", err)
 	}
@@ -942,7 +944,7 @@ func TestExecError(t *testing.T) {
 		t.Fatalf("EXEC returned error %v", err)
 	}
 
-	vs, err := redis.Values(v, nil)
+	vs, err := redis.Values(v)
 	if err != nil {
 		t.Fatalf("Values(v) returned error %v", err)
 	}
@@ -972,7 +974,7 @@ func TestExecError(t *testing.T) {
 		t.Fatalf("EXEC returned error %v", err)
 	}
 
-	vs, err = redis.Values(v, nil)
+	vs, err = redis.Values(v)
 	if err != nil {
 		t.Fatalf("Values(v) returned error %v", err)
 	}

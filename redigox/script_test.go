@@ -111,7 +111,7 @@ func TestScript(t *testing.T) {
 func TestEval(t *testing.T) {
 	raw, err := redigox.DialDefaultServer()
 	require.NoError(t, err)
-	conn := redigox.WrapConn(raw)
+	conn := redigox.WrapQueryConn(raw)
 	defer conn.Close()
 
 	script := redigox.NewScript(-1, "--"+rand.Text()+"\nreturn {KEYS[1], tonumber(ARGV[1])}")

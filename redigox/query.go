@@ -10,8 +10,8 @@ type QueryConn struct {
 	c Conn
 }
 
-// WrapConn returns a QueryConn backed by conn. Closing it closes conn.
-func WrapConn(conn Conn) QueryConn {
+// WrapQueryConn returns a QueryConn backed by conn. Closing it closes conn.
+func WrapQueryConn(conn Conn) QueryConn {
 	return QueryConn{c: conn}
 }
 

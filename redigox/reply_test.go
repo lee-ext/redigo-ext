@@ -156,7 +156,7 @@ func ExampleResult_GetSlice() {
 		fmt.Println(err)
 		return
 	}
-	ints, _, err := redigox.WrapConn(c).Cmd("SMEMBERS", "set_with_integers").GetSlice[int64]()
+	ints, _, err := redigox.WrapQueryConn(c).Cmd("SMEMBERS", "set_with_integers").GetSlice[int64]()
 	if err != nil {
 		fmt.Println(err)
 		return

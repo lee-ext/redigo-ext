@@ -488,13 +488,13 @@ func (c *Cluster) Dial() (QueryConn, error) {
 	if conn.err != nil {
 		return QueryConn{}, conn.err
 	}
-	return WrapConn(conn), nil
+	return WrapQueryConn(conn), nil
 }
 
 // GetQuery returns a query connection that pins commands to a single node.
 // Close it after use. Raw returns its underlying *ClusterConn.
 func (c *Cluster) GetQuery() QueryConn {
-	return WrapConn(c.newConn(false))
+	return WrapQueryConn(c.newConn(false))
 }
 
 // GetPubSub gets a subscription connection pinned to one node. Close it after use.

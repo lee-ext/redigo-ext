@@ -225,7 +225,7 @@ func NewPool(newFn func() (Conn, error), maxIdle int) *Pool {
 // GetQuery borrows a query connection. The application must close it after use.
 // If borrowing fails, queries and pipelines return the underlying error.
 func (p *Pool) GetQuery() QueryConn {
-	return WrapConn(p.borrowConn())
+	return WrapQueryConn(p.borrowConn())
 }
 
 // GetPubSub borrows a dedicated subscription connection. Close it after use.
@@ -257,9 +257,9 @@ func (p *Pool) borrowConn() Conn {
 func (p *Pool) GetQueryWithContext(ctx context.Context) (QueryConn, error) {
 	conn, err := p.getContext(ctx)
 	if err != nil {
-		return WrapConn(errorConn{err}), err
+		return WrapQueryConn(errorConn{err}), err
 	}
-	return WrapConn(conn), nil
+	return WrapQueryConn(conn), nil
 }
 
 func (p *Pool) getContext(ctx context.Context) (Conn, error) {

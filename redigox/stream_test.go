@@ -63,7 +63,7 @@ func TestStreamGetField(t *testing.T) {
 func TestStreamConn(t *testing.T) {
 	admin, err := redigox.DialDefaultServer()
 	require.NoError(t, err)
-	t.Cleanup(redigox.WrapConn(admin).Close)
+	t.Cleanup(redigox.WrapQueryConn(admin).Close)
 
 	addr, err := redigox.DefaultServerAddr()
 	require.NoError(t, err)

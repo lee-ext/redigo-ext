@@ -44,7 +44,7 @@ Share the pool across goroutines and borrow a `QueryConn` with `pool.GetQuery()`
 
 Use `GetQuery`, `GetPubSub`, and `GetStream` on either a pool or a cluster. Use `pool.GetQueryWithContext(ctx)` to limit how long borrowing a query connection can take.
 
-For a dedicated connection from `Dial`, use `WrapPubSubConn` or `WrapStreamConn` directly with the returned `Conn`.
+Use `WrapQueryConn`, `WrapPubSubConn`, or `WrapStreamConn` with a connection returned by `Dial`.
 
 Cleanup errors are written to standard error by default. Use `redigox.SetErrorHandler(func(err error) { log.Print(err) })` to route them to your own logger, or pass `nil` to disable reporting.
 

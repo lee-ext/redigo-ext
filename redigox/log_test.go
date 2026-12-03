@@ -25,7 +25,7 @@ func TestQueryConnReportsCloseErrors(t *testing.T) {
 
 	closeErr := errors.New("close failed")
 	commandErr := Error("ERR command failed")
-	conn := WrapConn(cleanupTestConn{
+	conn := WrapQueryConn(cleanupTestConn{
 		do: func(command string) (any, error) {
 			if command == "FAIL" {
 				return nil, commandErr

@@ -64,7 +64,7 @@ func TestResultReplies(t *testing.T) {
 
 	raw, err := redigox.Dial("tcp", "", dialTestConn("+OK\r\n$-1\r\n-ERR invalid command\r\n", io.Discard))
 	require.NoError(t, err)
-	conn := redigox.WrapConn(raw)
+	conn := redigox.WrapQueryConn(raw)
 	t.Cleanup(conn.Close)
 
 	value, present, err := conn.Cmd("SET", "key", "value").Get[string]()

@@ -90,22 +90,18 @@ func testClusterQueries(t *testing.T, ports []string) {
 		require.NoError(t, err)
 		require.True(t, present)
 		require.Equal(t, "hello", value)
-		err = conn.Pipe(func(p *Pipeline) error {
-			require.NoError(t, p.Send("GET", first))
-			require.NoError(t, p.Send("MGET", first, "{typed-a}:missing"))
-			require.NoError(t, p.Flush())
+		require.NoError(t, conn.Send("GET", first))
+		require.NoError(t, conn.Send("MGET", first, "{typed-a}:missing"))
+		require.NoError(t, conn.Flush())
 
-			value, present, err := p.Receive().Get[string]()
-			require.NoError(t, err)
-			require.True(t, present)
-			require.Equal(t, "hello", value)
-			values, presentItems, err := p.Receive().GetSlice[string]()
-			require.NoError(t, err)
-			require.Equal(t, []string{"hello", ""}, values)
-			require.Equal(t, []bool{true, false}, presentItems)
-			return nil
-		})
+		value, present, err = conn.Receive().Get[string]()
 		require.NoError(t, err)
+		require.True(t, present)
+		require.Equal(t, "hello", value)
+		values, presentItems, err := conn.Receive().GetSlice[string]()
+		require.NoError(t, err)
+		require.Equal(t, []string{"hello", ""}, values)
+		require.Equal(t, []bool{true, false}, presentItems)
 	})
 
 	for _, stats := range cluster.Stats() {

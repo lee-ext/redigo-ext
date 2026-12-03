@@ -58,6 +58,29 @@ func dialTestConn(r string, w io.Writer) redigox.DialOption {
 	})
 }
 
+func TestResultReplies(t *testing.T) {
+	raw, err := redigox.Dial("tcp", "", dialTestConn("+OK\r\n$-1\r\n-ERR invalid command\r\n", io.Discard))
+	require.NoError(t, err)
+	conn := redigox.WrapConn(raw)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	value, present, err := conn.Cmd("SET", "key", "value").Get[string]()
+	require.NoError(t, err)
+	require.True(t, present)
+	require.Equal(t, "OK", value)
+
+	require.NoError(t, conn.Send("GET", "missing"))
+	require.NoError(t, conn.Flush())
+	value, present, err = conn.Receive().Get[string]()
+	require.NoError(t, err)
+	require.False(t, present)
+	require.Empty(t, value)
+
+	_, _, err = conn.OnceCmd("invalid").Get[string]()
+	require.ErrorIs(t, err, redigox.Error("ERR invalid command"))
+	require.Error(t, conn.Err())
+}
+
 type tlsTestConn struct {
 	net.Conn
 	done chan struct{}

@@ -163,29 +163,19 @@ func TestPoolWithConn(t *testing.T) {
 	require.Equal(t, "next", value)
 }
 
-func TestPoolPipe(t *testing.T) {
+func TestPoolPipeline(t *testing.T) {
 	d := poolDialer{t: t}
 	pool := &redigox.Pool{MaxIdle: 1, MaxActive: 1, Dial: d.dial}
 	t.Cleanup(func() { require.NoError(t, pool.Close()) })
 	conn := pool.Get()
 	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 
-	var number, commandError, tail, missing redigox.Result
-	var pipeline *redigox.Pipeline
-	err := conn.Pipe(func(p *redigox.Pipeline) error {
-		pipeline = p
-		require.NoError(t, p.Send("ECHO", "42"))
-		require.NoError(t, p.Send("ECHO"))
-		require.NoError(t, p.Send("ECHO", "tail"))
-		require.NoError(t, p.Send("EVAL", "return nil", 0))
-		_, _, err := p.Receive().Get[string]()
-		require.ErrorContains(t, err, "no flushed reply")
-		require.NoError(t, p.Flush())
-		number, commandError, tail = p.Receive(), p.Receive(), p.Receive()
-		missing = p.Receive()
-		return nil
-	})
-	require.NoError(t, err)
+	require.NoError(t, conn.Send("ECHO", "42"))
+	require.NoError(t, conn.Send("ECHO"))
+	require.NoError(t, conn.Send("ECHO", "tail"))
+	require.NoError(t, conn.Send("EVAL", "return nil", 0))
+	require.NoError(t, conn.Flush())
+	number, commandError, tail, missing := conn.Receive(), conn.Receive(), conn.Receive(), conn.Receive()
 	d.check("after pipeline", pool, 1, 1, 1)
 
 	value, present, err := number.Get[int64]()
@@ -206,38 +196,30 @@ func TestPoolPipe(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, fields)
 	require.Empty(t, fields)
-	require.ErrorContains(t, pipeline.Send("PING"), "pipeline is closed")
 
-	sent := len(d.commands)
-	callbackErr := errors.New("stop pipeline")
-	err = conn.Pipe(func(p *redigox.Pipeline) error {
-		require.NoError(t, p.Send("ECHO", "unflushed"))
-		return callbackErr
-	})
-	require.ErrorIs(t, err, callbackErr)
-	require.Len(t, d.commands, sent)
-	err = conn.Pipe(func(p *redigox.Pipeline) error {
-		require.NoError(t, p.Send("ECHO", "unread"))
-		return p.Flush()
-	})
-	require.ErrorContains(t, err, "1 unread replies")
-	d.check("after unfinished pipeline", pool, 1, 1, 1)
-
-	next, present, err := conn.Cmd("ECHO", "next").Get[string]()
-	require.NoError(t, err)
-	require.True(t, present)
-	require.Equal(t, "next", next)
+	require.NoError(t, conn.Send("ECHO", "unread"))
+	require.NoError(t, conn.Flush())
 	require.NoError(t, conn.Close())
-	d.check("after returning connection", pool, 1, 1, 0)
+	d.check("after returning connection with unread reply", pool, 1, 1, 0)
+
+	reply, err := pool.Do("ECHO", "next")
+	require.NoError(t, err)
+	next, err := redigox.String(reply)
+	require.NoError(t, err)
+	require.Equal(t, "next", next)
+	d.check("after reusing the connection", pool, 1, 1, 0)
 }
 
 func TestPoolGetQueryConn(t *testing.T) {
+	require.Error(t, (redigox.QueryConn{}).Err())
+
 	d := poolDialer{t: t}
 	pool := &redigox.Pool{MaxIdle: 1, MaxActive: 1, Dial: d.dial}
 	t.Cleanup(func() { require.NoError(t, pool.Close()) })
 
 	conn := pool.Get()
 	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	require.NoError(t, conn.Err())
 	result := conn.Cmd("ECHO", "borrowed")
 	require.Equal(t, []string{"ECHO"}, d.commands)
 	value, present, err := result.Get[string]()
@@ -245,13 +227,16 @@ func TestPoolGetQueryConn(t *testing.T) {
 	require.True(t, present)
 	require.Equal(t, "borrowed", value)
 
-	_, _, err = pool.Get().Cmd("PING").Get[string]()
+	exhausted := pool.Get()
+	require.ErrorIs(t, exhausted.Err(), redigox.ErrPoolExhausted)
+	_, _, err = exhausted.Cmd("PING").Get[string]()
 	require.ErrorIs(t, err, redigox.ErrPoolExhausted)
-	require.ErrorIs(t, pool.Get().Pipe(func(*redigox.Pipeline) error {
-		t.Fatal("pipeline ran without a connection")
-		return nil
-	}), redigox.ErrPoolExhausted)
+	require.ErrorIs(t, exhausted.Send("PING"), redigox.ErrPoolExhausted)
+	require.ErrorIs(t, exhausted.Flush(), redigox.ErrPoolExhausted)
+	_, _, err = exhausted.Receive().Get[string]()
+	require.ErrorIs(t, err, redigox.ErrPoolExhausted)
 	require.NoError(t, conn.Close())
+	require.Error(t, conn.Err())
 
 	value, present, err = result.Get[string]()
 	require.NoError(t, err)
@@ -262,17 +247,34 @@ func TestPoolGetQueryConn(t *testing.T) {
 	next, err := pool.GetContext(context.Background())
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, next.Close()) })
-	require.NoError(t, next.Pipe(func(p *redigox.Pipeline) error {
-		require.NoError(t, p.Send("PING"))
-		require.NoError(t, p.Flush())
-		pong, present, err := p.Receive().Get[string]()
-		require.NoError(t, err)
-		require.True(t, present)
-		require.Equal(t, "PONG", pong)
-		return nil
-	}))
+	require.NoError(t, next.Send("PING"))
+	require.NoError(t, next.Flush())
+	pong, present, err := next.Receive().Get[string]()
+	require.NoError(t, err)
+	require.True(t, present)
+	require.Equal(t, "PONG", pong)
 	require.NoError(t, next.Close())
 	d.check("after returning both query connections", pool, 1, 1, 0)
+}
+
+func TestQueryConnOnceCmd(t *testing.T) {
+	d := poolDialer{t: t}
+	pool := &redigox.Pool{MaxIdle: 1, MaxActive: 1, Dial: d.dial}
+	t.Cleanup(func() { require.NoError(t, pool.Close()) })
+
+	conn := pool.Get()
+	reply := conn.OnceCmd("ECHO", "once")
+	d.check("after successful OnceCmd", pool, 1, 1, 0)
+	require.Error(t, conn.Err())
+	value, present, err := reply.Get[string]()
+	require.NoError(t, err)
+	require.True(t, present)
+	require.Equal(t, "once", value)
+
+	reply = pool.Get().OnceCmd("ECHO")
+	d.check("after failed OnceCmd", pool, 1, 1, 0)
+	_, _, err = reply.Get[string]()
+	require.ErrorContains(t, err, "wrong number of arguments")
 }
 
 func (d *poolDialer) check(message string, p *redigox.Pool, dialed, open, inuse int) {

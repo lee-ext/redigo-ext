@@ -1,5 +1,10 @@
-// Package legacy collects retired implementations and compatibility helpers.
+//go:build ignore
+
+// Package legacy collects retired implementations.
 package legacy
+
+/*
+Legacy: compatibility helpers previously used by the active client.
 
 import (
 	"bytes"
@@ -25,3 +30,4 @@ func FormatArgument(arg any) []byte {
 	fmt.Fprint(&buf, arg)
 	return buf.Bytes()
 }
+*/

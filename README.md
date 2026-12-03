@@ -40,39 +40,37 @@ func main() {
 }
 ```
 
-Share the pool across goroutines and borrow a `QueryConn` with `pool.Get()` for each operation. Close the connection after use. `pool.Do` borrows and returns a connection for one raw command.
+Share the pool across goroutines and borrow a `QueryConn` with `pool.Get()` for each operation. For a single typed command, `pool.Get().OnceCmd("GET", key).Get[string]()` returns the connection automatically. Close it yourself when you use the same connection for multiple commands. `pool.Do` borrows and returns a connection for one raw command.
 
 `Get[T]` returns a value and a presence flag. Use `GetSlice[T]` for lists of values with per-item presence flags, `GetMap[K, V]` for alternating key-value replies such as `HGETALL`, and the tuple methods for replies with fields of different types.
 
 ## Pipelines
 
 ```go
-if err := conn.Pipe(func(p *redigox.Pipeline) error {
-	keys := []string{"user:42:name", "user:43:name"}
-	for _, key := range keys {
-		if err := p.Send("GET", key); err != nil {
-			return err
-		}
+keys := []string{"user:42:name", "user:43:name"}
+for _, key := range keys {
+	if err := conn.Send("GET", key); err != nil {
+		log.Print(err)
+		return
 	}
-	if err := p.Flush(); err != nil {
-		return err
-	}
-	for _, key := range keys {
-		name, present, err := p.Receive().Get[string]()
-		if err != nil {
-			return err
-		}
-		if present {
-			fmt.Println(key, name)
-		}
-	}
-	return nil
-}); err != nil {
+}
+if err := conn.Flush(); err != nil {
 	log.Print(err)
+	return
+}
+for _, key := range keys {
+	name, present, err := conn.Receive().Get[string]()
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	if present {
+		fmt.Println(key, name)
+	}
 }
 ```
 
-`Cmd` executes the command immediately, and `Receive` reads the next pipeline reply immediately. Both return a `Result` that can be decoded more than once. `pool.Get()` and `cluster.Get()` return a `QueryConn` with both `Cmd` and `Pipe`. Close it after use. Use `conn.Raw()` for APIs that require the underlying connection, such as Pub/Sub or explicit cluster binding.
+`Cmd` executes the command immediately, and `Receive` reads the next reply immediately. Both return a `Result` that can be decoded more than once. For a pipeline, flush the batch and read one reply per command in order. Closing a pooled connection can flush pending commands and drain their replies. Use `conn.Raw()` for APIs that require the underlying connection, such as Pub/Sub or explicit cluster binding.
 
 ## Cluster
 
@@ -109,4 +107,4 @@ See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 ## License
 
-Redigo is available under the [Apache License, Version 2.0](LICENSE). The cluster client is based on mna/redisc and includes its [BSD 3-Clause license](redigox/LICENSE.redisc).
+Redigo is available under the [Apache License, Version 2.0](LICENSE). The cluster client is based on mna/redisc and includes its [BSD 3-Clause license](legacy/redisc/LICENSE).

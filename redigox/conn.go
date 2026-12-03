@@ -27,8 +27,6 @@ import (
 	"strconv"
 	"sync"
 	"time"
-
-	"github.com/gomodule/redigo/legacy"
 )
 
 var (
@@ -357,11 +355,17 @@ func DialURLContext(ctx context.Context, rawurl string, options ...DialOption) (
 	}
 	address := net.JoinHostPort(host, port)
 
-	if username, password, ok := legacy.URLCredentials(u.User); ok {
-		if username != "" {
-			options = append(options, DialUsername(username))
+	if u.User != nil {
+		username := u.User.Username()
+		if password, ok := u.User.Password(); ok {
+			if username != "" {
+				options = append(options, DialUsername(username))
+			}
+			options = append(options, DialPassword(password))
+		} else if username != "" {
+			// Match redis-cli when the URL supplies only a password.
+			options = append(options, DialPassword(username))
 		}
-		options = append(options, DialPassword(password))
 	}
 
 	match := pathDBRegexp.FindStringSubmatch(u.Path)
@@ -512,10 +516,8 @@ func (c *conn) writeArg(arg any, argumentTypeOK bool) (err error) {
 		if argumentTypeOK {
 			return c.writeArg(arg.RedisArg(), false)
 		}
-		return c.writeBytes(legacy.FormatArgument(arg))
-	default:
-		return c.writeBytes(legacy.FormatArgument(arg))
 	}
+	return c.writeBytes(fmt.Append(nil, arg))
 }
 
 type protocolError string

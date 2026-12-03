@@ -110,6 +110,9 @@
 //
 // # Publish and Subscribe
 //
+// Use QueryConn.PubSub for typed subscription events. Keep the subscription
+// connection dedicated and publish on a separate connection.
+//
 // Use the Send, Flush and Receive methods to implement Pub/Sub subscribers.
 //
 //	c.Send("SUBSCRIBE", "example")
@@ -120,24 +123,6 @@
 //	        return err
 //	    }
 //	    // process pushed message
-//	}
-//
-// The PubSubConn type wraps a Conn with convenience methods for implementing
-// subscribers. The Subscribe, PSubscribe, Unsubscribe and PUnsubscribe methods
-// send and flush a subscription management command. The receive method
-// converts a pushed message to convenient types for use in a type switch.
-//
-//	psc := redigox.PubSubConn{Conn: c}
-//	psc.Subscribe("example")
-//	for {
-//	    switch v := psc.Receive().(type) {
-//	    case redigox.Message:
-//	        fmt.Printf("%s: message: %s\n", v.Channel, v.Data)
-//	    case redigox.Subscription:
-//	        fmt.Printf("%s: %s %d\n", v.Channel, v.Kind, v.Count)
-//	    case error:
-//	        return v
-//	    }
 //	}
 //
 // # Reply Helpers

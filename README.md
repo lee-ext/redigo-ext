@@ -75,7 +75,61 @@ for _, key := range keys {
 }
 ```
 
-`Cmd` executes the command immediately, and `Receive` reads the next reply immediately. Both return a `Result` that can be decoded more than once. For a pipeline, flush the batch and read one reply per command in order. Closing a pooled connection can flush pending commands and drain their replies. Use `conn.Raw()` for APIs that require the underlying connection, such as Pub/Sub or explicit cluster binding.
+`Cmd` executes the command immediately, and `Receive` reads the next reply immediately. Both return a `Result` that can be decoded more than once. For a pipeline, flush the batch and read one reply per command in order. Closing a pooled connection can flush pending commands and drain their replies. Use `conn.Raw()` for APIs that require the underlying connection, such as explicit cluster binding.
+
+## Pub/Sub
+
+Keep a dedicated connection for subscription events and publish on a separate connection. Read the subscription acknowledgment before depending on message delivery. [Redis Pub/Sub](https://redis.io/docs/latest/develop/pubsub/)
+
+```go
+sub := pool.Get().PubSub()
+defer sub.Close()
+
+if err := sub.Subscribe("orders"); err != nil {
+	log.Print(err)
+	return
+}
+for {
+	event, err := sub.Receive(ctx)
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	switch event := event.(type) {
+	case redigox.Subscription:
+		fmt.Println(event.Kind, event.Channel)
+	case redigox.Message:
+		fmt.Println(event.Channel, string(event.Data))
+	}
+}
+```
+
+## Streams
+
+```go
+stream := pool.Get().Stream()
+defer stream.Close()
+
+batches, err := stream.ReadWithContext(ctx,
+	redigox.StreamReadOptions{Count: 10, Block: time.Second},
+	redigox.StreamCursor{Key: "orders", ID: "0"},
+)
+if err != nil {
+	log.Print(err)
+	return
+}
+for _, batch := range batches {
+	for _, message := range batch.Messages {
+		for _, field := range message.Fields {
+			fmt.Println(batch.Name, message.ID, field.V0, field.V1)
+		}
+	}
+}
+```
+
+`Read` and `ReadGroup` return a nil slice when the server returns no entries. Use `ReadWithContext` or `ReadGroupWithContext` to pass a deadline or cancellation signal. A blocking read occupies its connection until it returns. For a consumer group, use cursor ID `>` to read new entries and call `Ack` after processing them. In a cluster, streams read together must share a slot. [XREAD](https://redis.io/docs/latest/commands/xread/) · [XREADGROUP](https://redis.io/docs/latest/commands/xreadgroup/)
+
+Use `message.GetField[int64]("user_id")` to decode the first field with that name. A missing or null field returns the zero value, `false`, and a nil error.
 
 ## Cluster
 
@@ -104,7 +158,7 @@ if present {
 
 ## Integration tests
 
-The data type integration test connects to Redis or Valkey at `127.0.0.1:6379`. Set `REDIGOX_TEST_USERNAME` and `REDIGOX_TEST_PASSWORD` for the `go test ./test` process. The test skips if both variables are unset and deletes any keys it creates. [Test source](test/data_types_test.go)
+The data type, Stream, and Pub/Sub integration tests connect to Redis or Valkey at `127.0.0.1:6379`. Set `REDIGOX_TEST_USERNAME` and `REDIGOX_TEST_PASSWORD` for the `go test ./test` process. The tests skip if both variables are unset and delete any keys they create. [Test source](test)
 
 ## Contributing
 

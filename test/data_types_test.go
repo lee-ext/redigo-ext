@@ -2,10 +2,8 @@ package test
 
 import (
 	"crypto/rand"
-	"os"
 	"strconv"
 	"testing"
-	"time"
 
 	"github.com/gomodule/redigo/redigox"
 	"github.com/stretchr/testify/require"
@@ -13,23 +11,7 @@ import (
 
 // TestDataTypes runs against a local Redis or Valkey instance.
 func TestDataTypes(t *testing.T) {
-	const addr = "127.0.0.1:6379"
-	username := os.Getenv("REDIGOX_TEST_USERNAME")
-	password := os.Getenv("REDIGOX_TEST_PASSWORD")
-	if username == "" && password == "" {
-		t.Skip("set REDIGOX_TEST_USERNAME and REDIGOX_TEST_PASSWORD to run the integration test")
-	}
-	require.NotEmpty(t, username, "REDIGOX_TEST_USERNAME")
-	require.NotEmpty(t, password, "REDIGOX_TEST_PASSWORD")
-	pool, err := redigox.DialPool("tcp", addr,
-		redigox.DialUsername(username),
-		redigox.DialPassword(password),
-		redigox.DialConnectTimeout(3*time.Second),
-		redigox.DialReadTimeout(3*time.Second),
-		redigox.DialWriteTimeout(3*time.Second),
-	)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, pool.Close()) })
+	pool := integrationPool(t)
 
 	t.Run("concurrent queries", func(t *testing.T) {
 		for i := range 8 {

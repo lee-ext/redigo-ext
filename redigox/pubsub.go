@@ -16,154 +16,132 @@ package redigox
 
 import (
 	"context"
-	"errors"
-	"time"
+	"fmt"
 )
 
-// Subscription represents a subscribe or unsubscribe notification.
-type Subscription struct {
-	// Kind is "subscribe", "unsubscribe", "psubscribe" or "punsubscribe"
-	Kind string
-
-	// The channel that was changed.
-	Channel string
-
-	// The current number of subscriptions for connection.
-	Count int
-}
-
-// Message represents a message notification.
-type Message struct {
-	// The originating channel.
-	Channel string
-
-	// The matched pattern, if any
-	Pattern string
-
-	// The message data.
-	Data []byte
-}
-
-// Pong represents a pubsub pong notification.
-type Pong struct {
-	Data string
-}
-
-// PubSubConn wraps a Conn with convenience methods for subscribers.
+// PubSubConn uses a dedicated connection for channel and pattern subscriptions.
+// It supports one reader and one writer. Close it after they have stopped.
 type PubSubConn struct {
-	Conn Conn
+	q QueryConn
 }
 
-// Close closes the connection.
-func (c PubSubConn) Close() error {
-	return c.Conn.Close()
+// PubSub uses this connection for subscriptions. Close the PubSubConn when
+// done and avoid using q for other operations while the PubSubConn is active.
+func (q QueryConn) PubSub() PubSubConn {
+	return PubSubConn{q: q}
 }
 
-// Subscribe subscribes the connection to the specified channels.
-func (c PubSubConn) Subscribe(channel ...any) error {
-	if err := c.Conn.Send("SUBSCRIBE", channel...); err != nil {
+// Close closes or returns the underlying connection.
+func (p PubSubConn) Close() { p.q.Close() }
+
+// PubSubEvent is a message, subscription update, or ping response.
+type PubSubEvent interface {
+	pubSubEvent()
+}
+
+// Message is a published message. Pattern is empty for a direct subscription.
+type Message struct {
+	Channel string
+	Pattern string
+	Data    []byte
+}
+
+// Subscription reports a subscription change and the remaining subscription count.
+// Channel holds the channel or pattern, or is empty for a null channel reply.
+type Subscription struct {
+	Kind    string
+	Channel string
+	Count   int
+}
+
+// Pong is a response to Ping.
+type Pong struct{ Data string }
+
+func (Message) pubSubEvent()      {}
+func (Subscription) pubSubEvent() {}
+func (Pong) pubSubEvent()         {}
+
+// Subscribe requests subscriptions to channels. Read the acknowledgments with Receive.
+func (p PubSubConn) Subscribe(channels ...string) error {
+	return p.send("SUBSCRIBE", channels)
+}
+
+// PSubscribe requests subscriptions to patterns. Read the acknowledgments with Receive.
+func (p PubSubConn) PSubscribe(patterns ...string) error {
+	return p.send("PSUBSCRIBE", patterns)
+}
+
+// Unsubscribe removes the selected channel subscriptions, or all if none are specified.
+func (p PubSubConn) Unsubscribe(channels ...string) error {
+	return p.send("UNSUBSCRIBE", channels)
+}
+
+// PUnsubscribe removes the selected pattern subscriptions, or all if none are specified.
+func (p PubSubConn) PUnsubscribe(patterns ...string) error {
+	return p.send("PUNSUBSCRIBE", patterns)
+}
+
+// Ping sends a ping while subscribed. Read the Pong with Receive.
+func (p PubSubConn) Ping(data string) error {
+	return p.send("PING", []string{data})
+}
+
+func (p PubSubConn) send(command string, channels []string) error {
+	args := make([]any, len(channels))
+	for i, channel := range channels {
+		args[i] = channel
+	}
+	if err := p.q.Send(command, args...); err != nil {
 		return err
 	}
-	return c.Conn.Flush()
+	return p.q.Flush()
 }
 
-// PSubscribe subscribes the connection to the given patterns.
-func (c PubSubConn) PSubscribe(channel ...any) error {
-	if err := c.Conn.Send("PSUBSCRIBE", channel...); err != nil {
-		return err
+// Receive reads the next event. Canceling an in-flight receive closes the
+// underlying socket. Call Close to release the connection or its pool slot.
+func (p PubSubConn) Receive(ctx context.Context) (PubSubEvent, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	return c.Conn.Flush()
-}
-
-// Unsubscribe unsubscribes the connection from the given channels, or from all
-// of them if none is given.
-func (c PubSubConn) Unsubscribe(channel ...any) error {
-	if err := c.Conn.Send("UNSUBSCRIBE", channel...); err != nil {
-		return err
+	if p.q.c == nil {
+		return nil, errNoConn
 	}
-	return c.Conn.Flush()
-}
-
-// PUnsubscribe unsubscribes the connection from the given patterns, or from all
-// of them if none is given.
-func (c PubSubConn) PUnsubscribe(channel ...any) error {
-	if err := c.Conn.Send("PUNSUBSCRIBE", channel...); err != nil {
-		return err
-	}
-	return c.Conn.Flush()
-}
-
-// Ping sends a PING to the server with the specified data.
-//
-// The connection must be subscribed to at least one channel or pattern when
-// calling this method.
-func (c PubSubConn) Ping(data string) error {
-	if err := c.Conn.Send("PING", data); err != nil {
-		return err
-	}
-	return c.Conn.Flush()
-}
-
-// Receive returns a pushed message as a Subscription, Message, Pong or error.
-// The return value is intended to be used directly in a type switch as
-// illustrated in the PubSubConn example.
-func (c PubSubConn) Receive() any {
-	return c.receiveInternal(c.Conn.Receive())
-}
-
-// ReceiveWithTimeout is like Receive, but it allows the application to
-// override the connection's default timeout.
-func (c PubSubConn) ReceiveWithTimeout(timeout time.Duration) any {
-	return c.receiveInternal(ReceiveWithTimeout(c.Conn, timeout))
-}
-
-// ReceiveContext is like Receive, but it allows termination of the receive
-// via a Context. If the call returns due to closure of the context's Done
-// channel the underlying Conn will have been closed.
-func (c PubSubConn) ReceiveContext(ctx context.Context) any {
-	return c.receiveInternal(ReceiveContext(c.Conn, ctx))
-}
-
-func (c PubSubConn) receiveInternal(replyArg any, errArg error) any {
-	if errArg != nil {
-		return errArg
-	}
-	reply, err := Values(replyArg)
+	reply, err := ReceiveContext(p.q.c, ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
-
+	fields, err := Values(reply)
+	if err != nil {
+		return nil, err
+	}
 	var kind string
-	reply, err = Scan(reply, &kind)
+	fields, err = Scan(fields, &kind)
 	if err != nil {
-		return err
+		return nil, err
 	}
-
+	var event PubSubEvent
 	switch kind {
 	case "message":
-		var m Message
-		if _, err := Scan(reply, &m.Channel, &m.Data); err != nil {
-			return err
-		}
-		return m
+		var message Message
+		_, err = Scan(fields, &message.Channel, &message.Data)
+		event = message
 	case "pmessage":
-		var m Message
-		if _, err := Scan(reply, &m.Pattern, &m.Channel, &m.Data); err != nil {
-			return err
-		}
-		return m
+		var message Message
+		_, err = Scan(fields, &message.Pattern, &message.Channel, &message.Data)
+		event = message
 	case "subscribe", "psubscribe", "unsubscribe", "punsubscribe":
-		s := Subscription{Kind: kind}
-		if _, err := Scan(reply, &s.Channel, &s.Count); err != nil {
-			return err
-		}
-		return s
+		subscription := Subscription{Kind: kind}
+		_, err = Scan(fields, &subscription.Channel, &subscription.Count)
+		event = subscription
 	case "pong":
-		var p Pong
-		if _, err := Scan(reply, &p.Data); err != nil {
-			return err
-		}
-		return p
+		var pong Pong
+		_, err = Scan(fields, &pong.Data)
+		event = pong
+	default:
+		return nil, fmt.Errorf("redigox: unknown pubsub event %q", kind)
 	}
-	return errors.New("redigox: unknown pubsub notification")
+	if err != nil {
+		return nil, err
+	}
+	return event, nil
 }

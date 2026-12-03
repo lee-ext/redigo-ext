@@ -1,6 +1,7 @@
 package redigox
 
 import (
+	"context"
 	"errors"
 	"net"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 )
 
 var _ ConnWithTimeout = (*ClusterConn)(nil)
+var _ ConnWithContext = (*ClusterConn)(nil)
 
 // ClusterConn pins commands to one cluster node. Bind can select the node
 // explicitly before the first command. Close releases the connection.
@@ -108,7 +110,13 @@ func (c *ClusterConn) bind(slot int) (Conn, bool, error) {
 	return conn, true, nil
 }
 
-func cmdSlot(args []any) int {
+func cmdSlot(cmd string, args []any) int {
+	if len(args) >= 2 && strings.EqualFold(cmd, "XGROUP") {
+		switch subcommand, _ := args[0].(string); strings.ToUpper(subcommand) {
+		case "CREATE", "CREATECONSUMER", "DELCONSUMER", "DESTROY", "SETID":
+			args = args[1:]
+		}
+	}
 	if len(args) == 0 {
 		return -1
 	}
@@ -180,6 +188,24 @@ func (c *ClusterConn) Do(cmd string, args ...any) (any, error) {
 	return c.DoWithTimeout(-1, cmd, args...)
 }
 
+// DoContext executes a command on the bound connection with cancellation.
+func (c *ClusterConn) DoContext(ctx context.Context, cmd string, args ...any) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return c.doContext(ctx, cmdSlot(cmd, args), cmd, args...)
+}
+
+func (c *ClusterConn) doContext(ctx context.Context, slot int, cmd string, args ...any) (any, error) {
+	rc, err := c.bindCommand(slot, cmd, args)
+	if rc == nil || err != nil {
+		return nil, err
+	}
+	reply, err := DoContext(rc, ctx, cmd, args...)
+	c.observeMove(err)
+	return reply, err
+}
+
 // DoWithTimeout sends a command to the server and returns the received reply.
 // If the connection is not yet bound to a cluster node, it will be after this
 // call, based on the rules documented in the Conn type.
@@ -187,22 +213,8 @@ func (c *ClusterConn) Do(cmd string, args ...any) (any, error) {
 // The timeout overrides the read timeout set when dialing the connection (in
 // the DialOptions of the Cluster).
 func (c *ClusterConn) DoWithTimeout(timeout time.Duration, cmd string, args ...any) (v any, err error) {
-	// The blank command is a special Redigo command that flushes the
-	// output buffer and receives all pending replies. This is used, for example,
-	// when returning a Redis connection back to the pool. If we receive the
-	// blank command, don't bind to a random node if this connection is not bound
-	// yet.
-	if cmd == "" && len(args) == 0 {
-		c.mu.Lock()
-		rc, err := c.rc, c.err
-		c.mu.Unlock()
-		if rc == nil {
-			return nil, err
-		}
-	}
-
-	rc, _, err := c.bind(cmdSlot(args))
-	if err != nil {
+	rc, err := c.bindCommand(cmdSlot(cmd, args), cmd, args)
+	if rc == nil || err != nil {
 		return nil, err
 	}
 	if timeout < 0 {
@@ -216,11 +228,28 @@ func (c *ClusterConn) DoWithTimeout(timeout time.Duration, cmd string, args ...a
 	return v, err
 }
 
+func (c *ClusterConn) bindCommand(slot int, cmd string, args []any) (Conn, error) {
+	// The blank command is a special Redigo command that flushes the
+	// output buffer and receives all pending replies. This is used, for example,
+	// when returning a Redis connection back to the pool. If we receive the
+	// blank command, don't bind to a random node if this connection is not bound
+	// yet.
+	if cmd == "" && len(args) == 0 {
+		c.mu.Lock()
+		rc, err := c.rc, c.err
+		c.mu.Unlock()
+		return rc, err
+	}
+
+	rc, _, err := c.bind(slot)
+	return rc, err
+}
+
 // Send writes the command to the client's output buffer. If the connection is
 // not yet bound to a cluster node, it will be after this call, based on the
 // rules documented in the Conn type.
 func (c *ClusterConn) Send(cmd string, args ...any) error {
-	rc, _, err := c.bind(cmdSlot(args))
+	rc, _, err := c.bind(cmdSlot(cmd, args))
 	if err != nil {
 		return err
 	}
@@ -232,6 +261,20 @@ func (c *ClusterConn) Send(cmd string, args ...any) error {
 // documented in the Conn type.
 func (c *ClusterConn) Receive() (any, error) {
 	return c.ReceiveWithTimeout(-1)
+}
+
+// ReceiveContext receives one reply from the bound connection with cancellation.
+func (c *ClusterConn) ReceiveContext(ctx context.Context) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	rc, _, err := c.bind(-1)
+	if err != nil {
+		return nil, err
+	}
+	reply, err := ReceiveContext(rc, ctx)
+	c.observeMove(err)
+	return reply, err
 }
 
 // ReceiveWithTimeout receives a single reply from the Redis server.  If the

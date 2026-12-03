@@ -1,3 +1,5 @@
+//go:build ignore
+
 // Copyright 2012 Gary Burd
 //
 // Licensed under the Apache License, Version 2.0 (the "License"): you may
@@ -12,7 +14,10 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-package redigox_test
+package legacy
+
+/*
+Legacy: PubSubConn and its typed Pub/Sub helpers.
 
 import (
 	"context"
@@ -98,3 +103,4 @@ func TestPubSubReceiveContext(t *testing.T) {
 		t.Errorf("recv w/canceled expected Canceled got %v", err)
 	}
 }
+*/

@@ -877,8 +877,6 @@ func TestCommands(t *testing.T) {
 		},
 		"pubsub": {
 			{"PUBSUB", Args{"NUMPAT"}, lenResult(0), ""},
-			{"PUBLISH", Args{"ev1", "a"}, lenResult(0), ""},
-			// to actually subscribe to events, only Send must be called, and Receive to listen (or PubSubConn must be used)
 		},
 		"scripting": {
 			{"SCRIPT", Args{"FLUSH"}, "OK", ""},
@@ -962,13 +960,14 @@ func TestCommands(t *testing.T) {
 
 	require.NoError(t, c.Refresh(), "Refresh")
 
-	var wg sync.WaitGroup
-	// start a goroutine that subscribes and listens to events
-	ok := make(chan int)
-	done := make(chan int)
-	go runPubSubCommands(t, c, ok, done)
+	t.Run("pubsub", func(t *testing.T) {
+		runPubSubCommands(t, c)
+	})
+	t.Run("stream", func(t *testing.T) {
+		runStreamCommands(t, c)
+	})
 
-	<-ok
+	var wg sync.WaitGroup
 	wg.Add(len(cmdsPerGroup))
 	for _, cmds := range cmdsPerGroup {
 		go runCommands(t, c, cmds, &wg)
@@ -978,8 +977,6 @@ func TestCommands(t *testing.T) {
 	go runTransactionsCommands(t, c, &wg)
 
 	wg.Wait()
-	close(done)
-	<-ok
 
 	assert.NoError(t, c.Close(), "Cluster Close")
 }
@@ -1014,43 +1011,81 @@ func runTransactionsCommands(t *testing.T, c *Cluster, wg *sync.WaitGroup) {
 	}
 }
 
-func runPubSubCommands(t *testing.T, c *Cluster, steps, stop chan int) {
+func runPubSubCommands(t *testing.T, c *Cluster) {
 	conn, err := c.Dial()
-	require.NoError(t, err, "Dial for PubSub")
-	psc := PubSubConn{Conn: conn.Raw()}
-	assert.NoError(t, psc.PSubscribe("ev*"), "PSubscribe")
-	assert.NoError(t, psc.Subscribe("e1"), "Subscribe")
+	require.NoError(t, err)
+	sub := conn.PubSub()
+	defer sub.Close()
 
-	// allow commands to start running
-	steps <- 1
-
-	var received bool
-loop:
-	for {
-		select {
-		case <-stop:
-			break loop
-		default:
-		}
-
-		v := psc.Receive()
-		switch v := v.(type) {
-		case Message:
-			if !assert.Equal(t, []byte("a"), v.Data, "Received value") {
-				t.Logf("%T", v)
-			}
-			received = true
-			break loop
-		}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	receive := func(want PubSubEvent) {
+		t.Helper()
+		event, err := sub.Receive(ctx)
+		require.NoError(t, err)
+		require.Equal(t, want, event)
 	}
+	require.NoError(t, sub.PSubscribe("ev*"))
+	receive(Subscription{Kind: "psubscribe", Channel: "ev*", Count: 1})
+	require.NoError(t, sub.Subscribe("e1"))
+	receive(Subscription{Kind: "subscribe", Channel: "e1", Count: 2})
 
-	<-stop
+	_, err = c.Do("PUBLISH", "ev1", "a")
+	require.NoError(t, err)
+	receive(Message{Channel: "ev1", Pattern: "ev*", Data: []byte("a")})
+	_, err = c.Do("PUBLISH", "e1", "b")
+	require.NoError(t, err)
+	receive(Message{Channel: "e1", Data: []byte("b")})
 
-	assert.NoError(t, psc.Unsubscribe("e1"), "Unsubscribe")
-	assert.NoError(t, psc.PUnsubscribe("ev*"), "PUnsubscribe")
-	assert.NoError(t, psc.Close(), "Close for PubSub")
-	assert.True(t, received, "Did receive event")
-	steps <- 1
+	require.NoError(t, sub.Ping("ready"))
+	receive(Pong{Data: "ready"})
+	require.NoError(t, sub.Unsubscribe())
+	receive(Subscription{Kind: "unsubscribe", Channel: "e1", Count: 1})
+	require.NoError(t, sub.PUnsubscribe())
+	receive(Subscription{Kind: "punsubscribe", Channel: "ev*", Count: 0})
+}
+
+func runStreamCommands(t *testing.T, c *Cluster) {
+	const key = "{events}:orders"
+	const otherKey = "{events}:invoices"
+	t.Cleanup(func() {
+		_, err := c.Do("DEL", key, otherKey)
+		assert.NoError(t, err)
+	})
+
+	writer := c.Get().Stream()
+	defer writer.Close()
+	require.NoError(t, writer.CreateGroup(key, "workers", "0", true))
+	id, err := writer.Add(key, "*", "name", "order")
+	require.NoError(t, err)
+	otherID, err := writer.Add(otherKey, "*", "name", "invoice")
+	require.NoError(t, err)
+
+	reader := c.Get().Stream()
+	defer reader.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	cursor := StreamCursor{Key: key, ID: "0"}
+	batches, err := reader.ReadWithContext(ctx, StreamReadOptions{Count: 1}, cursor, StreamCursor{Key: otherKey, ID: "0"})
+	require.NoError(t, err)
+	require.Len(t, batches, 2)
+	require.Equal(t, key, batches[0].Name)
+	require.Equal(t, id, batches[0].Messages[0].ID)
+	require.Equal(t, otherKey, batches[1].Name)
+	require.Equal(t, otherID, batches[1].Messages[0].ID)
+
+	_, err = reader.ReadWithContext(ctx, StreamReadOptions{}, cursor, StreamCursor{Key: "{elsewhere}:events", ID: "0"})
+	require.True(t, IsCrossSlot(err), "%v", err)
+
+	cursor.ID = ">"
+	batches, err = reader.ReadGroupWithContext(ctx, "workers", "worker-1", StreamReadOptions{}, cursor)
+	require.NoError(t, err)
+	require.Equal(t, []StreamRes{{Name: key, Messages: []StreamMsg{
+		{ID: id, Fields: []T2[string, []byte]{{V0: "name", V1: []byte("order")}}},
+	}}}, batches)
+	acknowledged, err := reader.Ack(key, "workers", id)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, acknowledged)
 }
 
 func runScriptCommands(t *testing.T, c *Cluster, wg *sync.WaitGroup) {

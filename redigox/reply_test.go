@@ -20,7 +20,6 @@ import (
 	"testing"
 
 	"github.com/gomodule/redigo/redigox"
-	"github.com/stretchr/testify/require"
 )
 
 type valueError struct {
@@ -69,21 +68,6 @@ func TestReply(t *testing.T) {
 			t.Errorf("%s=%+v, want %+v", rt.name, rt.actual.v, rt.expected.v)
 		}
 	}
-}
-
-func TestStreamMessageBytes(t *testing.T) {
-	fields := []any{"field", []byte("value"), []byte("missing"), nil}
-	reply := []any{"stream", []any{[]any{"1-0", fields}}}
-	stream, err := redigox.Stream(reply)
-	require.NoError(t, err)
-	require.Equal(t, []redigox.StreamMsg{{
-		ID:   "1-0",
-		Data: [][]byte{[]byte("field"), []byte("value"), []byte("missing"), nil},
-	}}, stream.Messages)
-
-	fields[1] = int64(1)
-	_, err = redigox.Stream(reply)
-	require.ErrorContains(t, err, "redigox: stream message data field 1")
 }
 
 // dial wraps DialDefaultServer() with a more suitable function name for examples.

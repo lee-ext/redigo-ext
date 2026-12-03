@@ -116,9 +116,9 @@ func (r Result) arrayReply() ([]any, bool, error) {
 }
 
 // RedisType is a target for converting one Redis reply or one element of a
-// collection. GeoPos and StreamRes decode explicitly defined reply shapes.
+// collection.
 type RedisType interface {
-	int32 | int64 | float64 | bool | string | []byte | GeoPos | StreamRes
+	int32 | int64 | float64 | bool | string | []byte | GeoPos
 }
 
 func convFunc[T RedisType]() func(any) (T, error) {
@@ -138,8 +138,6 @@ func convFunc[T RedisType]() func(any) (T, error) {
 		converter = Bytes
 	case GeoPos:
 		converter = Position
-	case StreamRes:
-		converter = Stream
 	default:
 		panic("redigox: missing RedisType converter")
 	}
@@ -614,73 +612,4 @@ func Position(reply any) (GeoPos, error) {
 		return GeoPos{}, fmt.Errorf("redigox: latitude: %w", err)
 	}
 	return GeoPos{Lng: lng, Lat: lat}, nil
-}
-
-// StreamRes contains the name and messages of one stream group.
-type StreamRes struct {
-	Name     string
-	Messages []StreamMsg
-}
-
-// StreamMsg contains an entry ID and alternating binary fields and values.
-type StreamMsg struct {
-	ID   string
-	Data [][]byte
-}
-
-// Stream decodes one [stream name, messages] entry from an XREAD reply.
-func Stream(reply any) (StreamRes, error) {
-	values, err := Values(reply)
-	if err != nil {
-		return StreamRes{}, err
-	}
-	if len(values) != 2 {
-		return StreamRes{}, fmt.Errorf("redigox: expected 2 stream fields, got %d", len(values))
-	}
-	name, err := String(values[0])
-	if err != nil {
-		return StreamRes{}, fmt.Errorf("redigox: stream name: %w", err)
-	}
-	entries, err := Values(values[1])
-	if err != nil {
-		return StreamRes{}, fmt.Errorf("redigox: stream messages: %w", err)
-	}
-
-	messages := make([]StreamMsg, len(entries))
-	for i, entry := range entries {
-		messages[i], err = decodeStreamMsg(entry)
-		if err != nil {
-			return StreamRes{}, fmt.Errorf("redigox: stream message %d: %w", i, err)
-		}
-	}
-	return StreamRes{Name: name, Messages: messages}, nil
-}
-
-func decodeStreamMsg(reply any) (StreamMsg, error) {
-	values, err := Values(reply)
-	if err != nil {
-		return StreamMsg{}, err
-	}
-	if len(values) != 2 {
-		return StreamMsg{}, fmt.Errorf("redigox: expected 2 message fields, got %d", len(values))
-	}
-	id, err := String(values[0])
-	if err != nil {
-		return StreamMsg{}, fmt.Errorf("redigox: stream message ID: %w", err)
-	}
-	fields, err := Values(values[1])
-	if err != nil {
-		return StreamMsg{}, fmt.Errorf("redigox: stream message data: %w", err)
-	}
-	data := make([][]byte, len(fields))
-	for i, field := range fields {
-		data[i], err = Bytes(field)
-		if err != nil && err != ErrNil {
-			return StreamMsg{}, fmt.Errorf("redigox: stream message data field %d: %w", i, err)
-		}
-	}
-	if len(fields)%2 != 0 {
-		return StreamMsg{}, fmt.Errorf("redigox: expected an even number of message data fields, got %d", len(fields))
-	}
-	return StreamMsg{ID: id, Data: data}, nil
 }

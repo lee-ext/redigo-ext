@@ -15,26 +15,26 @@ func WrapConn(conn Conn) QueryConn {
 	return QueryConn{c: conn}
 }
 
-// Raw returns the underlying connection. It has the same lifetime as c.
-func (c QueryConn) Raw() Conn {
-	return c.c
+// Raw returns the underlying connection. It has the same lifetime as the QueryConn.
+func (q QueryConn) Raw() Conn {
+	return q.c
 }
 
 // Close closes or returns the underlying connection. A pooled connection
 // may flush buffered commands and drain their replies before it is returned.
-func (c QueryConn) Close() error {
-	if c.c == nil {
+func (q QueryConn) Close() error {
+	if q.c == nil {
 		return nil
 	}
-	return c.c.Close()
+	return q.c.Close()
 }
 
 // Err reports why the underlying connection is unusable, or nil if it is healthy.
-func (c QueryConn) Err() error {
-	if c.c == nil {
+func (q QueryConn) Err() error {
+	if q.c == nil {
 		return errNoConn
 	}
-	return c.c.Err()
+	return q.c.Err()
 }
 
 var errNoConn = errors.New("redigox: query has no connection")
@@ -46,42 +46,42 @@ type Result struct {
 }
 
 // Cmd executes the command and returns its reply for typed queries.
-func (c QueryConn) Cmd(command string, args ...any) Result {
-	if c.c == nil {
+func (q QueryConn) Cmd(command string, args ...any) Result {
+	if q.c == nil {
 		return Result{value: errNoConn, isErr: true}
 	}
-	return receivedResult(c.c.Do(command, args...))
+	return receivedResult(q.c.Do(command, args...))
 }
 
 // OnceCmd executes one command and closes the connection before returning.
 // For a pooled connection, Close returns it to the pool when reusable.
-func (c QueryConn) OnceCmd(command string, args ...any) Result {
-	defer func() { _ = c.Close() }()
-	return c.Cmd(command, args...)
+func (q QueryConn) OnceCmd(command string, args ...any) Result {
+	defer func() { _ = q.Close() }()
+	return q.Cmd(command, args...)
 }
 
 // Send writes a command to the connection's output buffer.
-func (c QueryConn) Send(command string, args ...any) error {
-	if c.c == nil {
+func (q QueryConn) Send(command string, args ...any) error {
+	if q.c == nil {
 		return errNoConn
 	}
-	return c.c.Send(command, args...)
+	return q.c.Send(command, args...)
 }
 
 // Flush sends buffered commands to the server.
-func (c QueryConn) Flush() error {
-	if c.c == nil {
+func (q QueryConn) Flush() error {
+	if q.c == nil {
 		return errNoConn
 	}
-	return c.c.Flush()
+	return q.c.Flush()
 }
 
 // Receive reads the next reply and returns it for typed decoding.
-func (c QueryConn) Receive() Result {
-	if c.c == nil {
+func (q QueryConn) Receive() Result {
+	if q.c == nil {
 		return Result{value: errNoConn, isErr: true}
 	}
-	return receivedResult(c.c.Receive())
+	return receivedResult(q.c.Receive())
 }
 
 func receivedResult(reply any, err error) Result {

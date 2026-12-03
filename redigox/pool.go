@@ -36,10 +36,10 @@ var nowFunc = time.Now // for testing
 // ErrPoolExhausted is returned from a pool connection method (Do, Send,
 // Receive, Flush, Err) when the maximum number of database connections in the
 // pool has been reached.
-var ErrPoolExhausted = errors.New("redigo: connection pool exhausted")
+var ErrPoolExhausted = errors.New("redigox: connection pool exhausted")
 
 var (
-	errConnClosed = errors.New("redigo: connection closed")
+	errConnClosed = errors.New("redigox: connection closed")
 )
 
 // Pool maintains a pool of connections. The application calls the Get method
@@ -247,7 +247,7 @@ func (p *Pool) GetContext(ctx context.Context) (Conn, error) {
 	// Check for pool closed before dialing a new connection.
 	if p.closed {
 		p.mu.Unlock()
-		err := errors.New("redigo: get on closed pool")
+		err := errors.New("redigox: get on closed pool")
 		return errorConn{err}, err
 	}
 
@@ -405,7 +405,7 @@ func (p *Pool) dial(ctx context.Context) (Conn, error) {
 	if p.Dial != nil {
 		return p.Dial()
 	}
-	return nil, errors.New("redigo: must pass Dial or DialContext to pool")
+	return nil, errors.New("redigox: must pass Dial or DialContext to pool")
 }
 
 func (p *Pool) put(pc *poolConn, forceClose bool) error {

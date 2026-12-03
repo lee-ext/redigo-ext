@@ -30,7 +30,7 @@ func (c QueryConn) Cmd(command string, args ...any) Command {
 
 func (c Command) do() (any, error) {
 	if c.conn == nil {
-		return nil, errors.New("redigo: command has no connection")
+		return nil, errors.New("redigox: command has no connection")
 	}
 	return c.conn.Do(c.name, c.args...)
 }
@@ -74,7 +74,7 @@ func convFunc[T RedisType]() func(any) (T, error) {
 	case StreamRes:
 		converter = Stream
 	default:
-		panic("redigo: missing RedisType converter")
+		panic("redigox: missing RedisType converter")
 	}
 	return converter.(func(any) (T, error))
 }
@@ -115,7 +115,7 @@ func (c Command) QuerySlice[T RedisType]() ([]T, []bool, error) {
 	for i, value := range values {
 		result[i], err = convert(value)
 		if err != nil && err != ErrNil {
-			return nil, nil, fmt.Errorf("redigo: array element %d: %w", i, err)
+			return nil, nil, fmt.Errorf("redigox: array element %d: %w", i, err)
 		}
 		present[i] = err == nil
 	}
@@ -134,7 +134,7 @@ func (c Command) QueryMap[K interface {
 		return nil, err
 	}
 	if len(values)%2 != 0 {
-		return nil, fmt.Errorf("redigo: expected an even number of map elements, got %d", len(values))
+		return nil, fmt.Errorf("redigox: expected an even number of map elements, got %d", len(values))
 	}
 
 	convertKey := convFunc[K]()
@@ -143,14 +143,14 @@ func (c Command) QueryMap[K interface {
 	for i := 0; i < len(values); i += 2 {
 		key, err := convertKey(values[i])
 		if err == ErrNil {
-			return nil, fmt.Errorf("redigo: map key %d is null", i/2)
+			return nil, fmt.Errorf("redigox: map key %d is null", i/2)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("redigo: map key %d: %w", i/2, err)
+			return nil, fmt.Errorf("redigox: map key %d: %w", i/2, err)
 		}
 		value, err := convertValue(values[i+1])
 		if err != nil && err != ErrNil {
-			return nil, fmt.Errorf("redigo: map value %d: %w", i/2, err)
+			return nil, fmt.Errorf("redigox: map value %d: %w", i/2, err)
 		}
 		result[key] = value
 	}
@@ -167,7 +167,7 @@ func (c Command) QueryT2[A, B RedisType]() (T2[A, B], [2]bool, error) {
 		return result, present, err
 	}
 	if len(values) != len(present) {
-		return result, present, fmt.Errorf("redigo: expected %d tuple fields, got %d", len(present), len(values))
+		return result, present, fmt.Errorf("redigox: expected %d tuple fields, got %d", len(present), len(values))
 	}
 
 	var fieldErrors [len(present)]error
@@ -178,7 +178,7 @@ func (c Command) QueryT2[A, B RedisType]() (T2[A, B], [2]bool, error) {
 	for i, fieldErr := range fieldErrors {
 		present[i] = fieldErr == nil
 		if fieldErr != nil && fieldErr != ErrNil {
-			errs = append(errs, fmt.Errorf("redigo: tuple field %d: %w", i, fieldErr))
+			errs = append(errs, fmt.Errorf("redigox: tuple field %d: %w", i, fieldErr))
 		}
 	}
 	if len(errs) > 0 {
@@ -197,7 +197,7 @@ func (c Command) QueryT3[A, B, C RedisType]() (T3[A, B, C], [3]bool, error) {
 		return result, present, err
 	}
 	if len(values) != len(present) {
-		return result, present, fmt.Errorf("redigo: expected %d tuple fields, got %d", len(present), len(values))
+		return result, present, fmt.Errorf("redigox: expected %d tuple fields, got %d", len(present), len(values))
 	}
 
 	var fieldErrors [len(present)]error
@@ -209,7 +209,7 @@ func (c Command) QueryT3[A, B, C RedisType]() (T3[A, B, C], [3]bool, error) {
 	for i, fieldErr := range fieldErrors {
 		present[i] = fieldErr == nil
 		if fieldErr != nil && fieldErr != ErrNil {
-			errs = append(errs, fmt.Errorf("redigo: tuple field %d: %w", i, fieldErr))
+			errs = append(errs, fmt.Errorf("redigox: tuple field %d: %w", i, fieldErr))
 		}
 	}
 	if len(errs) > 0 {
@@ -228,7 +228,7 @@ func (c Command) QueryT4[A, B, C, D RedisType]() (T4[A, B, C, D], [4]bool, error
 		return result, present, err
 	}
 	if len(values) != len(present) {
-		return result, present, fmt.Errorf("redigo: expected %d tuple fields, got %d", len(present), len(values))
+		return result, present, fmt.Errorf("redigox: expected %d tuple fields, got %d", len(present), len(values))
 	}
 
 	var fieldErrors [len(present)]error
@@ -241,7 +241,7 @@ func (c Command) QueryT4[A, B, C, D RedisType]() (T4[A, B, C, D], [4]bool, error
 	for i, fieldErr := range fieldErrors {
 		present[i] = fieldErr == nil
 		if fieldErr != nil && fieldErr != ErrNil {
-			errs = append(errs, fmt.Errorf("redigo: tuple field %d: %w", i, fieldErr))
+			errs = append(errs, fmt.Errorf("redigox: tuple field %d: %w", i, fieldErr))
 		}
 	}
 	if len(errs) > 0 {
@@ -260,7 +260,7 @@ func (c Command) QueryT5[A, B, C, D, E RedisType]() (T5[A, B, C, D, E], [5]bool,
 		return result, present, err
 	}
 	if len(values) != len(present) {
-		return result, present, fmt.Errorf("redigo: expected %d tuple fields, got %d", len(present), len(values))
+		return result, present, fmt.Errorf("redigox: expected %d tuple fields, got %d", len(present), len(values))
 	}
 
 	var fieldErrors [len(present)]error
@@ -274,7 +274,7 @@ func (c Command) QueryT5[A, B, C, D, E RedisType]() (T5[A, B, C, D, E], [5]bool,
 	for i, fieldErr := range fieldErrors {
 		present[i] = fieldErr == nil
 		if fieldErr != nil && fieldErr != ErrNil {
-			errs = append(errs, fmt.Errorf("redigo: tuple field %d: %w", i, fieldErr))
+			errs = append(errs, fmt.Errorf("redigox: tuple field %d: %w", i, fieldErr))
 		}
 	}
 	if len(errs) > 0 {
@@ -293,7 +293,7 @@ func (c Command) QueryT6[A, B, C, D, E, F RedisType]() (T6[A, B, C, D, E, F], [6
 		return result, present, err
 	}
 	if len(values) != len(present) {
-		return result, present, fmt.Errorf("redigo: expected %d tuple fields, got %d", len(present), len(values))
+		return result, present, fmt.Errorf("redigox: expected %d tuple fields, got %d", len(present), len(values))
 	}
 
 	var fieldErrors [len(present)]error
@@ -308,7 +308,7 @@ func (c Command) QueryT6[A, B, C, D, E, F RedisType]() (T6[A, B, C, D, E, F], [6
 	for i, fieldErr := range fieldErrors {
 		present[i] = fieldErr == nil
 		if fieldErr != nil && fieldErr != ErrNil {
-			errs = append(errs, fmt.Errorf("redigo: tuple field %d: %w", i, fieldErr))
+			errs = append(errs, fmt.Errorf("redigox: tuple field %d: %w", i, fieldErr))
 		}
 	}
 	if len(errs) > 0 {
@@ -327,7 +327,7 @@ func (c Command) QueryT7[A, B, C, D, E, F, G RedisType]() (T7[A, B, C, D, E, F, 
 		return result, present, err
 	}
 	if len(values) != len(present) {
-		return result, present, fmt.Errorf("redigo: expected %d tuple fields, got %d", len(present), len(values))
+		return result, present, fmt.Errorf("redigox: expected %d tuple fields, got %d", len(present), len(values))
 	}
 
 	var fieldErrors [len(present)]error
@@ -343,7 +343,7 @@ func (c Command) QueryT7[A, B, C, D, E, F, G RedisType]() (T7[A, B, C, D, E, F, 
 	for i, fieldErr := range fieldErrors {
 		present[i] = fieldErr == nil
 		if fieldErr != nil && fieldErr != ErrNil {
-			errs = append(errs, fmt.Errorf("redigo: tuple field %d: %w", i, fieldErr))
+			errs = append(errs, fmt.Errorf("redigox: tuple field %d: %w", i, fieldErr))
 		}
 	}
 	if len(errs) > 0 {
@@ -362,7 +362,7 @@ func (c Command) QueryT8[A, B, C, D, E, F, G, H RedisType]() (T8[A, B, C, D, E, 
 		return result, present, err
 	}
 	if len(values) != len(present) {
-		return result, present, fmt.Errorf("redigo: expected %d tuple fields, got %d", len(present), len(values))
+		return result, present, fmt.Errorf("redigox: expected %d tuple fields, got %d", len(present), len(values))
 	}
 
 	var fieldErrors [len(present)]error
@@ -379,7 +379,7 @@ func (c Command) QueryT8[A, B, C, D, E, F, G, H RedisType]() (T8[A, B, C, D, E, 
 	for i, fieldErr := range fieldErrors {
 		present[i] = fieldErr == nil
 		if fieldErr != nil && fieldErr != ErrNil {
-			errs = append(errs, fmt.Errorf("redigo: tuple field %d: %w", i, fieldErr))
+			errs = append(errs, fmt.Errorf("redigox: tuple field %d: %w", i, fieldErr))
 		}
 	}
 	if len(errs) > 0 {
@@ -404,12 +404,12 @@ func (c Command) QueryT2Slice[A, B RedisType]() ([]T2[T2[A, B], [2]bool], error)
 	for i, value := range values {
 		items, err := Values(value)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("redigo: tuple row %d: %w", i, err))
+			errs = append(errs, fmt.Errorf("redigox: tuple row %d: %w", i, err))
 			continue
 		}
 		var row R
 		if len(items) != len(row.V1) {
-			errs = append(errs, fmt.Errorf("redigo: tuple row %d: expected %d tuple fields, got %d", i, len(row.V1), len(items)))
+			errs = append(errs, fmt.Errorf("redigox: tuple row %d: expected %d tuple fields, got %d", i, len(row.V1), len(items)))
 			continue
 		}
 
@@ -420,7 +420,7 @@ func (c Command) QueryT2Slice[A, B RedisType]() ([]T2[T2[A, B], [2]bool], error)
 		for j, fieldErr := range fieldErrors {
 			row.V1[j] = fieldErr == nil
 			if fieldErr != nil && fieldErr != ErrNil {
-				errs = append(errs, fmt.Errorf("redigo: tuple row %d, field %d: %w", i, j, fieldErr))
+				errs = append(errs, fmt.Errorf("redigox: tuple row %d, field %d: %w", i, j, fieldErr))
 			}
 		}
 		result[i] = row
@@ -448,12 +448,12 @@ func (c Command) QueryT3Slice[A, B, C RedisType]() ([]T2[T3[A, B, C], [3]bool], 
 	for i, value := range values {
 		items, err := Values(value)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("redigo: tuple row %d: %w", i, err))
+			errs = append(errs, fmt.Errorf("redigox: tuple row %d: %w", i, err))
 			continue
 		}
 		var row R
 		if len(items) != len(row.V1) {
-			errs = append(errs, fmt.Errorf("redigo: tuple row %d: expected %d tuple fields, got %d", i, len(row.V1), len(items)))
+			errs = append(errs, fmt.Errorf("redigox: tuple row %d: expected %d tuple fields, got %d", i, len(row.V1), len(items)))
 			continue
 		}
 
@@ -465,7 +465,7 @@ func (c Command) QueryT3Slice[A, B, C RedisType]() ([]T2[T3[A, B, C], [3]bool], 
 		for j, fieldErr := range fieldErrors {
 			row.V1[j] = fieldErr == nil
 			if fieldErr != nil && fieldErr != ErrNil {
-				errs = append(errs, fmt.Errorf("redigo: tuple row %d, field %d: %w", i, j, fieldErr))
+				errs = append(errs, fmt.Errorf("redigox: tuple row %d, field %d: %w", i, j, fieldErr))
 			}
 		}
 		result[i] = row
@@ -494,12 +494,12 @@ func (c Command) QueryT4Slice[A, B, C, D RedisType]() ([]T2[T4[A, B, C, D], [4]b
 	for i, value := range values {
 		items, err := Values(value)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("redigo: tuple row %d: %w", i, err))
+			errs = append(errs, fmt.Errorf("redigox: tuple row %d: %w", i, err))
 			continue
 		}
 		var row R
 		if len(items) != len(row.V1) {
-			errs = append(errs, fmt.Errorf("redigo: tuple row %d: expected %d tuple fields, got %d", i, len(row.V1), len(items)))
+			errs = append(errs, fmt.Errorf("redigox: tuple row %d: expected %d tuple fields, got %d", i, len(row.V1), len(items)))
 			continue
 		}
 
@@ -512,7 +512,7 @@ func (c Command) QueryT4Slice[A, B, C, D RedisType]() ([]T2[T4[A, B, C, D], [4]b
 		for j, fieldErr := range fieldErrors {
 			row.V1[j] = fieldErr == nil
 			if fieldErr != nil && fieldErr != ErrNil {
-				errs = append(errs, fmt.Errorf("redigo: tuple row %d, field %d: %w", i, j, fieldErr))
+				errs = append(errs, fmt.Errorf("redigox: tuple row %d, field %d: %w", i, j, fieldErr))
 			}
 		}
 		result[i] = row
@@ -536,15 +536,15 @@ func Position(reply any) (GeoPos, error) {
 		return GeoPos{}, err
 	}
 	if len(values) != 2 {
-		return GeoPos{}, fmt.Errorf("redigo: expected 2 position fields, got %d", len(values))
+		return GeoPos{}, fmt.Errorf("redigox: expected 2 position fields, got %d", len(values))
 	}
 	lng, err := Float64(values[0])
 	if err != nil {
-		return GeoPos{}, fmt.Errorf("redigo: longitude: %w", err)
+		return GeoPos{}, fmt.Errorf("redigox: longitude: %w", err)
 	}
 	lat, err := Float64(values[1])
 	if err != nil {
-		return GeoPos{}, fmt.Errorf("redigo: latitude: %w", err)
+		return GeoPos{}, fmt.Errorf("redigox: latitude: %w", err)
 	}
 	return GeoPos{Lng: lng, Lat: lat}, nil
 }
@@ -568,22 +568,22 @@ func Stream(reply any) (StreamRes, error) {
 		return StreamRes{}, err
 	}
 	if len(values) != 2 {
-		return StreamRes{}, fmt.Errorf("redigo: expected 2 stream fields, got %d", len(values))
+		return StreamRes{}, fmt.Errorf("redigox: expected 2 stream fields, got %d", len(values))
 	}
 	name, err := String(values[0])
 	if err != nil {
-		return StreamRes{}, fmt.Errorf("redigo: stream name: %w", err)
+		return StreamRes{}, fmt.Errorf("redigox: stream name: %w", err)
 	}
 	entries, err := Values(values[1])
 	if err != nil {
-		return StreamRes{}, fmt.Errorf("redigo: stream messages: %w", err)
+		return StreamRes{}, fmt.Errorf("redigox: stream messages: %w", err)
 	}
 
 	messages := make([]StreamMsg, len(entries))
 	for i, entry := range entries {
 		messages[i], err = decodeStreamMsg(entry)
 		if err != nil {
-			return StreamRes{}, fmt.Errorf("redigo: stream message %d: %w", i, err)
+			return StreamRes{}, fmt.Errorf("redigox: stream message %d: %w", i, err)
 		}
 	}
 	return StreamRes{Name: name, Messages: messages}, nil
@@ -595,25 +595,25 @@ func decodeStreamMsg(reply any) (StreamMsg, error) {
 		return StreamMsg{}, err
 	}
 	if len(values) != 2 {
-		return StreamMsg{}, fmt.Errorf("redigo: expected 2 message fields, got %d", len(values))
+		return StreamMsg{}, fmt.Errorf("redigox: expected 2 message fields, got %d", len(values))
 	}
 	id, err := String(values[0])
 	if err != nil {
-		return StreamMsg{}, fmt.Errorf("redigo: stream message ID: %w", err)
+		return StreamMsg{}, fmt.Errorf("redigox: stream message ID: %w", err)
 	}
 	fields, err := Values(values[1])
 	if err != nil {
-		return StreamMsg{}, fmt.Errorf("redigo: stream message data: %w", err)
+		return StreamMsg{}, fmt.Errorf("redigox: stream message data: %w", err)
 	}
 	data := make([][]byte, len(fields))
 	for i, field := range fields {
 		data[i], err = Bytes(field)
 		if err != nil && err != ErrNil {
-			return StreamMsg{}, fmt.Errorf("redigo: stream message data field %d: %w", i, err)
+			return StreamMsg{}, fmt.Errorf("redigox: stream message data field %d: %w", i, err)
 		}
 	}
 	if len(fields)%2 != 0 {
-		return StreamMsg{}, fmt.Errorf("redigo: expected an even number of message data fields, got %d", len(fields))
+		return StreamMsg{}, fmt.Errorf("redigox: expected an even number of message data fields, got %d", len(fields))
 	}
 	return StreamMsg{ID: id, Data: data}, nil
 }

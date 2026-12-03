@@ -22,7 +22,7 @@ import (
 )
 
 // ErrNil indicates that a reply value is nil.
-var ErrNil = errors.New("redigo: nil returned")
+var ErrNil = errors.New("redigox: nil returned")
 
 // Int32 converts an integer reply, returning strconv.ErrRange outside the int32 range.
 func Int32(reply any) (int32, error) {
@@ -55,7 +55,7 @@ func Int64(reply any) (int64, error) {
 	case Error:
 		return 0, reply
 	}
-	return 0, fmt.Errorf("redigo: unexpected type for Int64, got type %T", reply)
+	return 0, fmt.Errorf("redigox: unexpected type for Int64, got type %T", reply)
 }
 
 // Float64 converts a command reply to a float64 as follows:
@@ -74,7 +74,7 @@ func Float64(reply any) (float64, error) {
 	case Error:
 		return 0, reply
 	}
-	return 0, fmt.Errorf("redigo: unexpected type for Float64, got type %T", reply)
+	return 0, fmt.Errorf("redigox: unexpected type for Float64, got type %T", reply)
 }
 
 // String converts a command reply to a string as follows:
@@ -95,7 +95,7 @@ func String(reply any) (string, error) {
 	case Error:
 		return "", reply
 	}
-	return "", fmt.Errorf("redigo: unexpected type for String, got type %T", reply)
+	return "", fmt.Errorf("redigox: unexpected type for String, got type %T", reply)
 }
 
 // Bytes converts a command reply to a byte slice as follows:
@@ -116,7 +116,7 @@ func Bytes(reply any) ([]byte, error) {
 	case Error:
 		return nil, reply
 	}
-	return nil, fmt.Errorf("redigo: unexpected type for Bytes, got type %T", reply)
+	return nil, fmt.Errorf("redigox: unexpected type for Bytes, got type %T", reply)
 }
 
 // Bool converts a command reply to a bool as follows:
@@ -137,7 +137,7 @@ func Bool(reply any) (bool, error) {
 	case Error:
 		return false, reply
 	}
-	return false, fmt.Errorf("redigo: unexpected type for Bool, got type %T", reply)
+	return false, fmt.Errorf("redigox: unexpected type for Bool, got type %T", reply)
 }
 
 // Values converts a command reply to a slice of reply values as follows:
@@ -155,5 +155,5 @@ func Values(reply any) ([]any, error) {
 	case Error:
 		return nil, reply
 	}
-	return nil, fmt.Errorf("redigo: unexpected type for Values, got type %T", reply)
+	return nil, fmt.Errorf("redigox: unexpected type for Values, got type %T", reply)
 }

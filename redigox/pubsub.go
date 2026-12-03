@@ -165,5 +165,5 @@ func (c PubSubConn) receiveInternal(replyArg any, errArg error) any {
 		}
 		return p
 	}
-	return errors.New("redigo: unknown pubsub notification")
+	return errors.New("redigox: unknown pubsub notification")
 }

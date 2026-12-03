@@ -83,7 +83,7 @@ func TestStreamMessageBytes(t *testing.T) {
 
 	fields[1] = int64(1)
 	_, err = redigox.Stream(reply)
-	require.ErrorContains(t, err, "stream message data field 1")
+	require.ErrorContains(t, err, "redigox: stream message data field 1")
 }
 
 // dial wraps DialDefaultServer() with a more suitable function name for examples.

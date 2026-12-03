@@ -400,7 +400,7 @@ func (c *conn) Close() error {
 	c.mu.Lock()
 	err := c.err
 	if c.err == nil {
-		c.err = errors.New("redigo: closed")
+		c.err = errors.New("redigox: closed")
 		err = c.conn.Close()
 	}
 	c.mu.Unlock()
@@ -521,7 +521,7 @@ func (c *conn) writeArg(arg any, argumentTypeOK bool) (err error) {
 type protocolError string
 
 func (pe protocolError) Error() string {
-	return fmt.Sprintf("redigo: %s (possible server error or unsupported concurrent read by application)", string(pe))
+	return fmt.Sprintf("redigox: %s (possible server error or unsupported concurrent read by application)", string(pe))
 }
 
 // readLine reads a line of input from the RESP stream.

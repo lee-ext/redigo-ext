@@ -327,13 +327,13 @@ func convertAssign(d any, s any) (err error) {
 // following the copied values.
 func Scan(src []any, dest ...any) ([]any, error) {
 	if len(src) < len(dest) {
-		return nil, errors.New("redigo.Scan: array short")
+		return nil, errors.New("redigox.Scan: array short")
 	}
 	var err error
 	for i, d := range dest {
 		err = convertAssign(d, src[i])
 		if err != nil {
-			err = fmt.Errorf("redigo.Scan: cannot assign to dest %d: %v", i, err)
+			err = fmt.Errorf("redigox.Scan: cannot assign to dest %d: %v", i, err)
 			break
 		}
 	}
@@ -405,7 +405,7 @@ LOOP:
 					case "omitempty":
 						fs.omitEmpty = true
 					default:
-						panic(fmt.Errorf("redigo: unknown field tag %s for type %s", p, t.Name()))
+						panic(fmt.Errorf("redigox: unknown field tag %s for type %s", p, t.Name()))
 					}
 				}
 			}
@@ -469,7 +469,7 @@ func structSpecForType(t reflect.Type) (*structSpec, error) {
 	return ss, nil
 }
 
-var errScanStructValue = errors.New("redigo.ScanStruct: value must be non-nil pointer to a struct")
+var errScanStructValue = errors.New("redigox.ScanStruct: value must be non-nil pointer to a struct")
 
 // ScanStruct scans alternating names and values from src to a struct. The
 // HGETALL and CONFIG GET commands return replies in this format.
@@ -499,12 +499,12 @@ func ScanStruct(src []any, dest any) error {
 	}
 
 	if len(src)%2 != 0 {
-		return errors.New("redigo.ScanStruct: number of values not a multiple of 2")
+		return errors.New("redigox.ScanStruct: number of values not a multiple of 2")
 	}
 
 	ss, err := structSpecForType(d.Type())
 	if err != nil {
-		return fmt.Errorf("redigo.ScanStruct: %w", err)
+		return fmt.Errorf("redigox.ScanStruct: %w", err)
 	}
 
 	for i := 0; i < len(src); i += 2 {
@@ -515,7 +515,7 @@ func ScanStruct(src []any, dest any) error {
 
 		name, ok := convertToBulk(src[i])
 		if !ok {
-			return fmt.Errorf("redigo.ScanStruct: key %d not a bulk string value got type: %T", i, src[i])
+			return fmt.Errorf("redigox.ScanStruct: key %d not a bulk string value got type: %T", i, src[i])
 		}
 
 		fs := ss.fieldSpec(name)
@@ -524,7 +524,7 @@ func ScanStruct(src []any, dest any) error {
 		}
 
 		if err := convertAssignValue(fieldByIndexCreate(d, fs.index), s); err != nil {
-			return fmt.Errorf("redigo.ScanStruct: cannot assign field %s: %v", fs.name, err)
+			return fmt.Errorf("redigox.ScanStruct: cannot assign field %s: %v", fs.name, err)
 		}
 	}
 	return nil
@@ -544,7 +544,7 @@ func convertToBulk(src any) ([]byte, bool) {
 }
 
 var (
-	errScanSliceValue = errors.New("redigo.ScanSlice: dest must be non-nil pointer to a struct")
+	errScanSliceValue = errors.New("redigox.ScanSlice: dest must be non-nil pointer to a struct")
 )
 
 // ScanSlice scans src to the slice pointed to by dest.
@@ -582,7 +582,7 @@ func ScanSlice(src []any, dest any, fieldNames ...string) error {
 				continue
 			}
 			if err := convertAssignValue(d.Index(i), s); err != nil {
-				return fmt.Errorf("redigo.ScanSlice: cannot assign element %d: %v", i, err)
+				return fmt.Errorf("redigox.ScanSlice: cannot assign element %d: %v", i, err)
 			}
 		}
 		return nil
@@ -590,7 +590,7 @@ func ScanSlice(src []any, dest any, fieldNames ...string) error {
 
 	ss, err := structSpecForType(t)
 	if err != nil {
-		return fmt.Errorf("redigo.ScanSlice: %w", err)
+		return fmt.Errorf("redigox.ScanSlice: %w", err)
 	}
 
 	fss := ss.l
@@ -599,18 +599,18 @@ func ScanSlice(src []any, dest any, fieldNames ...string) error {
 		for i, name := range fieldNames {
 			fss[i] = ss.m[name]
 			if fss[i] == nil {
-				return fmt.Errorf("redigo.ScanSlice: ScanSlice bad field name %s", name)
+				return fmt.Errorf("redigox.ScanSlice: ScanSlice bad field name %s", name)
 			}
 		}
 	}
 
 	if len(fss) == 0 {
-		return errors.New("redigo.ScanSlice: no struct fields")
+		return errors.New("redigox.ScanSlice: no struct fields")
 	}
 
 	n := len(src) / len(fss)
 	if n*len(fss) != len(src) {
-		return errors.New("redigo.ScanSlice: length not a multiple of struct field count")
+		return errors.New("redigox.ScanSlice: length not a multiple of struct field count")
 	}
 
 	ensureLen(d, n)
@@ -628,7 +628,7 @@ func ScanSlice(src []any, dest any, fieldNames ...string) error {
 				continue
 			}
 			if err := convertAssignValue(d.FieldByIndex(fs.index), s); err != nil {
-				return fmt.Errorf("redigo.ScanSlice: cannot assign element %d to field %s: %v", i*len(fss)+j, fs.name, err)
+				return fmt.Errorf("redigox.ScanSlice: cannot assign element %d to field %s: %v", i*len(fss)+j, fs.name, err)
 			}
 		}
 	}
@@ -686,7 +686,7 @@ func (args Args) AddFlat(v any) Args {
 func flattenStruct(args Args, v reflect.Value) Args {
 	ss, err := structSpecForType(v.Type())
 	if err != nil {
-		panic(fmt.Errorf("redigo.AddFlat: %w", err))
+		panic(fmt.Errorf("redigox.AddFlat: %w", err))
 	}
 
 	for _, fs := range ss.l {

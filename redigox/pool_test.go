@@ -1064,7 +1064,7 @@ func TestLocking_TestOnBorrowFails_PoolDoesntCrash(t *testing.T) {
 }
 
 func BenchmarkPoolGet(b *testing.B) {
-	b.StopTimer()
+	
 	p := redigox.Pool{Dial: func() (redigox.Conn, error) { return redigox.DialDefaultServer() }, MaxIdle: 2}
 	c := p.GetQuery().Raw()
 	if err := c.Err(); err != nil {
@@ -1072,15 +1072,15 @@ func BenchmarkPoolGet(b *testing.B) {
 	}
 	c.Close()
 	defer p.Close()
-	b.StartTimer()
-	for i := 0; i < b.N; i++ {
+	
+	for b.Loop() {
 		c = p.GetQuery().Raw()
 		c.Close()
 	}
 }
 
 func BenchmarkPoolGetErr(b *testing.B) {
-	b.StopTimer()
+	
 	p := redigox.Pool{Dial: func() (redigox.Conn, error) { return redigox.DialDefaultServer() }, MaxIdle: 2}
 	c := p.GetQuery().Raw()
 	if err := c.Err(); err != nil {
@@ -1088,8 +1088,8 @@ func BenchmarkPoolGetErr(b *testing.B) {
 	}
 	c.Close()
 	defer p.Close()
-	b.StartTimer()
-	for i := 0; i < b.N; i++ {
+	
+	for b.Loop() {
 		c = p.GetQuery().Raw()
 		if err := c.Err(); err != nil {
 			b.Fatal(err)
@@ -1099,7 +1099,7 @@ func BenchmarkPoolGetErr(b *testing.B) {
 }
 
 func BenchmarkPoolGetPing(b *testing.B) {
-	b.StopTimer()
+	
 	p := redigox.Pool{Dial: func() (redigox.Conn, error) { return redigox.DialDefaultServer() }, MaxIdle: 2}
 	c := p.GetQuery().Raw()
 	if err := c.Err(); err != nil {
@@ -1107,8 +1107,8 @@ func BenchmarkPoolGetPing(b *testing.B) {
 	}
 	c.Close()
 	defer p.Close()
-	b.StartTimer()
-	for i := 0; i < b.N; i++ {
+	
+	for b.Loop() {
 		c = p.GetQuery().Raw()
 		if _, err := c.Do("PING"); err != nil {
 			b.Fatal(err)

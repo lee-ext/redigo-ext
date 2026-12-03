@@ -49,13 +49,6 @@ func (q QueryConn) Cmd(command string, args ...any) Result {
 	return receivedResult(q.c.Do(command, args...))
 }
 
-// OnceCmd executes one command and closes the connection before returning.
-// For a pooled connection, Close returns it to the pool when reusable.
-func (q QueryConn) OnceCmd(command string, args ...any) Result {
-	defer q.Close()
-	return q.Cmd(command, args...)
-}
-
 // Send writes a command to the connection's output buffer.
 func (q QueryConn) Send(command string, args ...any) error {
 	if q.c == nil {

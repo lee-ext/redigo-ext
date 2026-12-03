@@ -845,9 +845,6 @@ func TestDialUseACL(t *testing.T) {
 	if err != nil {
 		t.Fatal("dial error:", err)
 	}
-	if err != nil {
-		t.Fatal("dial error:", err)
-	}
 	expected := "*3\r\n$4\r\nAUTH\r\n$4\r\nuser\r\n$8\r\npassword\r\n"
 	if w := buf.String(); w != expected {
 		t.Errorf("got %q, want %q", w, expected)
@@ -1019,14 +1016,14 @@ func TestExecError(t *testing.T) {
 }
 
 func BenchmarkDoEmpty(b *testing.B) {
-	b.StopTimer()
+	
 	c, err := redigox.DialDefaultServer()
 	if err != nil {
 		b.Fatal(err)
 	}
 	defer c.Close()
-	b.StartTimer()
-	for i := 0; i < b.N; i++ {
+	
+	for b.Loop() {
 		if _, err := c.Do(""); err != nil {
 			b.Fatal(err)
 		}

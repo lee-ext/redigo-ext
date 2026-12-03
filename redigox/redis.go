@@ -47,6 +47,14 @@ type Conn interface {
 	Receive() (reply any, err error)
 }
 
+var errNoConn = errors.New("redigox: no connection")
+
+func closeConn(c Conn) {
+	if c != nil {
+		reportError(c.Close())
+	}
+}
+
 // Argument is the interface implemented by an object which wants to control how
 // the object is converted to Redis bulk strings.
 type Argument interface {

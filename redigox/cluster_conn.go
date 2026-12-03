@@ -3,6 +3,7 @@ package redigox
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"strconv"
 	"strings"
@@ -111,7 +112,16 @@ func (c *ClusterConn) bind(slot int) (Conn, bool, error) {
 }
 
 func cmdSlot(cmd string, args []any) int {
-	if len(args) >= 2 && strings.EqualFold(cmd, "XGROUP") {
+	switch strings.ToUpper(cmd) {
+	case "EVAL", "EVALSHA", "EVAL_RO", "EVALSHA_RO":
+		if len(args) < 3 || !scriptHasKeys(args[1]) {
+			return -1
+		}
+		args = args[2:]
+	case "XGROUP":
+		if len(args) < 2 {
+			break
+		}
 		switch subcommand, _ := args[0].(string); strings.ToUpper(subcommand) {
 		case "CREATE", "CREATECONSUMER", "DELCONSUMER", "DESTROY", "SETID":
 			args = args[1:]
@@ -128,6 +138,19 @@ func cmdSlot(cmd string, args []any) int {
 	default:
 		return -1
 	}
+}
+
+func scriptHasKeys(count any) bool {
+	switch value := count.(type) {
+	case int:
+		return value > 0
+	case int64:
+		return value > 0
+	case []byte:
+		count = string(value)
+	}
+	n, err := strconv.ParseInt(fmt.Sprint(count), 10, 64)
+	return err == nil && n > 0
 }
 
 // Bind binds the connection to the cluster node corresponding to the slot of

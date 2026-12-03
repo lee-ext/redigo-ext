@@ -57,7 +57,7 @@ func TestRetryConnAsk(t *testing.T) {
 	defer func() { _ = c.Close() }()
 	require.NoError(t, c.Refresh(), "Refresh")
 
-	conn := c.Get().Raw()
+	conn := c.GetQuery().Raw()
 	defer func() { _ = conn.Close() }()
 
 	_, err := conn.Do("GET", "x")
@@ -119,7 +119,7 @@ func TestRetryConnAskDistinctServers(t *testing.T) {
 	defer func() { _ = c.Close() }()
 	require.NoError(t, c.Refresh(), "Refresh")
 
-	conn := c.Get().Raw()
+	conn := c.GetQuery().Raw()
 	defer func() { _ = conn.Close() }()
 
 	rc, err := RetryConn(conn, 3, time.Second)
@@ -160,7 +160,7 @@ func TestRetryConnTryAgain(t *testing.T) {
 	defer func() { _ = c.Close() }()
 	require.NoError(t, c.Refresh(), "Refresh")
 
-	conn := c.Get().Raw()
+	conn := c.GetQuery().Raw()
 	defer func() { _ = conn.Close() }()
 
 	_, err := conn.Do("GET", "x")
@@ -182,7 +182,7 @@ func TestRetryConnErrs(t *testing.T) {
 	}
 	defer func() { _ = c.Close() }()
 
-	conn := c.Get().Raw()
+	conn := c.GetQuery().Raw()
 	require.NoError(t, conn.Close(), "Close")
 
 	rc, err := RetryConn(conn, 3, time.Second)
@@ -210,7 +210,7 @@ func testRetryConnTooManyAttempts(t *testing.T, ports []string) {
 	require.NoError(t, c.Refresh(), "Refresh")
 
 	// create a connection and bind to key "a"
-	conn := c.Get().Raw()
+	conn := c.GetQuery().Raw()
 	defer func() { _ = conn.Close() }()
 	require.NoError(t, conn.(*ClusterConn).Bind("a"), "Bind")
 
@@ -234,7 +234,7 @@ func testRetryConnMoved(t *testing.T, ports []string) {
 	require.NoError(t, c.Refresh(), "Refresh")
 
 	// create a connection and bind to key "a"
-	conn := c.Get().Raw()
+	conn := c.GetQuery().Raw()
 	defer func() { _ = conn.Close() }()
 	require.NoError(t, conn.(*ClusterConn).Bind("a"), "Bind")
 
@@ -300,7 +300,7 @@ func testRetryConnTriggerRefreshes(t *testing.T, ports []string) {
 	}
 	defer func() { _ = c.Close() }()
 
-	conn := c.Get().Raw()
+	conn := c.GetQuery().Raw()
 	conn, _ = RetryConn(conn, 3, 100*time.Millisecond)
 	defer func() { _ = conn.Close() }()
 
@@ -357,18 +357,16 @@ func testRetryConnTriggerRefreshes(t *testing.T, ports []string) {
 
 	// verify the connections count from the servers
 	var clients int
-	err = c.EachNode(false, func(addr string, conn Conn) error {
+	for addr := range stats {
+		conn, err := c.getConnForAddr(addr, false)
+		require.NoError(t, err)
 		reply, err := conn.Do("CLIENT", "LIST", "TYPE", "normal")
-		if err != nil {
-			return err
-		}
+		closeErr := conn.Close()
+		require.NoError(t, err)
+		require.NoError(t, closeErr)
 		s, err := String(reply)
-		if err != nil {
-			return err
-		}
+		require.NoError(t, err)
 		clients += strings.Count(s, "\n")
-		return nil
-	})
-	require.NoError(t, err)
+	}
 	assert.Equal(t, idle, clients, "server-reported clients count")
 }

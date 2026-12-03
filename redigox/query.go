@@ -24,10 +24,7 @@ func (q QueryConn) Raw() Conn {
 // may flush buffered commands and drain their replies before it is returned.
 // Errors are reported through the handler configured by SetErrorHandler.
 func (q QueryConn) Close() {
-	if q.c == nil {
-		return
-	}
-	reportError(q.c.Close())
+	closeConn(q.c)
 }
 
 // Err reports why the underlying connection is unusable, or nil if it is healthy.
@@ -38,9 +35,7 @@ func (q QueryConn) Err() error {
 	return q.c.Err()
 }
 
-var errNoConn = errors.New("redigox: query has no connection")
-
-// Result holds a reply or error from Cmd, OnceCmd, or Receive.
+// Result holds a command reply or error for typed decoding.
 type Result struct {
 	value any
 	isOk  bool

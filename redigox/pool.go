@@ -43,9 +43,8 @@ var (
 	errConnClosed = errors.New("redigox: connection closed")
 )
 
-// Pool maintains a pool of connections. The application calls the Get method
-// to get a connection from the pool and the connection's Close method to
-// return the connection's resources to the pool.
+// Pool maintains a pool of connections. Borrow a connection with GetQuery,
+// GetPubSub, or GetStream and call Close to return it to the pool.
 //
 // The following example shows how to use a pool in a web application. The
 // application creates a pool at application startup and makes it available to
@@ -76,7 +75,7 @@ var (
 // when the handler is done:
 //
 //	func serveHome(w http.ResponseWriter, r *http.Request) {
-//	    conn := pool.Get()
+//	    conn := pool.GetQuery()
 //	    defer conn.Close()
 //	    ...
 //	}
@@ -159,8 +158,8 @@ type Pool struct {
 	// the timeout to a value less than the server's timeout.
 	IdleTimeout time.Duration
 
-	// If Wait is true and the pool is at the MaxActive limit, then Get() waits
-	// for a connection to be returned to the pool before returning.
+	// If Wait is true and the pool is at the MaxActive limit, borrowing waits
+	// until a connection is available.
 	Wait bool
 
 	// Close connections older than this duration. If the value is zero, then
@@ -206,32 +205,14 @@ func newDialPool(network, address string, options ...DialOption) *Pool {
 }
 
 // Do borrows a connection, executes one command, and returns the connection
-// to the pool. Use WithConn for operations that must share a connection.
+// to the pool. Use GetQuery for operations that must share a connection.
 func (p *Pool) Do(command string, args ...any) (any, error) {
 	conn, err := p.getContext(context.Background())
 	if err != nil {
 		return nil, err
 	}
-	defer func() { reportError(conn.Close()) }()
+	defer closeConn(conn)
 	return conn.Do(command, args...)
-}
-
-// WithConn borrows a connection for fn and closes it when fn exits.
-// The callback must finish using the connection before it returns.
-// If fn succeeds, WithConn returns any error from closing the connection.
-func (p *Pool) WithConn(fn func(Conn) error) (err error) {
-	conn, err := p.getContext(context.Background())
-	if err != nil {
-		return err
-	}
-	defer func() {
-		closeErr := conn.Close()
-		reportError(closeErr)
-		if err == nil {
-			err = closeErr
-		}
-	}()
-	return fn(conn)
 }
 
 // NewPool creates a new pool.
@@ -241,14 +222,31 @@ func NewPool(newFn func() (Conn, error), maxIdle int) *Pool {
 	return &Pool{Dial: newFn, MaxIdle: maxIdle}
 }
 
-// Get borrows a query connection. The application must close it after use.
+// GetQuery borrows a query connection. The application must close it after use.
 // If borrowing fails, queries and pipelines return the underlying error.
-func (p *Pool) Get() QueryConn {
-	c, _ := p.GetContext(context.Background())
-	return c
+func (p *Pool) GetQuery() QueryConn {
+	return WrapConn(p.borrowConn())
 }
 
-// GetContext borrows a query connection using the provided context.
+// GetPubSub borrows a dedicated subscription connection. Close it after use.
+func (p *Pool) GetPubSub() PubSubConn {
+	return WrapPubSubConn(p.borrowConn())
+}
+
+// GetStream borrows a dedicated stream connection. Close it after use.
+func (p *Pool) GetStream() StreamConn {
+	return WrapStreamConn(p.borrowConn())
+}
+
+func (p *Pool) borrowConn() Conn {
+	conn, err := p.getContext(context.Background())
+	if err != nil {
+		return errorConn{err}
+	}
+	return conn
+}
+
+// GetQueryWithContext borrows a query connection using the provided context.
 //
 // The provided Context must be non-nil. If the context expires before the
 // connection is complete, an error is returned. Any expiration on the context
@@ -256,7 +254,7 @@ func (p *Pool) Get() QueryConn {
 //
 // If the function completes without error, then the application must close the
 // returned connection.
-func (p *Pool) GetContext(ctx context.Context) (QueryConn, error) {
+func (p *Pool) GetQueryWithContext(ctx context.Context) (QueryConn, error) {
 	conn, err := p.getContext(ctx)
 	if err != nil {
 		return WrapConn(errorConn{err}), err

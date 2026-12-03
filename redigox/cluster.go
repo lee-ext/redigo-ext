@@ -29,9 +29,8 @@ const (
 	RetryCloseConn
 )
 
-// A Cluster manages a redis cluster. If the CreatePool field is not nil, a
-// Pool is used for each node in the cluster to get connections via Get.
-// If it is nil or if Dial is called, Dial is used to get the connection.
+// A Cluster manages a Redis cluster. CreatePool configures a connection pool
+// per node. Cluster.Dial and clusters without CreatePool dial nodes directly.
 //
 // All fields must be set prior to using the Cluster value, and must not be
 // changed afterwards, as that could be a data race.
@@ -46,7 +45,7 @@ type Cluster struct {
 	// CreatePool is the function to call to create a Pool for the
 	// specified TCP address, using the provided options as set in DialOptions.
 	// If this field is not nil, a Pool is created for each node in the
-	// cluster and the pool is used to manage the connections returned by Get.
+	// cluster and the pool is used to manage borrowed connections.
 	CreatePool func(address string, options ...DialOption) (*Pool, error)
 
 	// PoolWaitTime is the time to wait when getting a connection from a pool
@@ -100,7 +99,7 @@ func DialCluster(startupNodes []string, options ...DialOption) (*Cluster, error)
 }
 
 // Do executes one command and releases the borrowed connection. It follows
-// MOVED and ASK redirects and retries TRYAGAIN replies. Use Get for operations
+// MOVED and ASK redirects and retries TRYAGAIN replies. Use GetQuery for operations
 // that must share a connection, such as transactions and pipelines.
 func (c *Cluster) Do(command string, args ...any) (any, error) {
 	conn := &retryConn{
@@ -423,7 +422,7 @@ func (c *Cluster) getNodeConn(addr string, forceDial, readOnly bool) (Conn, erro
 }
 
 func (c *Cluster) getRandomConn(forceDial, readOnly bool) (Conn, string, error) {
-	addrs, _ := c.getNodeAddrs(readOnly)
+	addrs := c.getNodeAddrs(readOnly)
 
 	failures := []error{errors.New("redigox: cluster failed to get a connection")}
 	for _, ix := range rand.Perm(len(addrs)) {
@@ -454,7 +453,7 @@ func (c *Cluster) getConn(preferredSlot int, forceDial, readOnly bool) (conn Con
 	return conn, addr, err
 }
 
-func (c *Cluster) getNodeAddrs(preferReplicas bool) (addrs []string, replicas bool) {
+func (c *Cluster) getNodeAddrs(preferReplicas bool) []string {
 	c.mu.Lock()
 
 	// populate nodes lazily, only once
@@ -471,17 +470,16 @@ func (c *Cluster) getNodeAddrs(preferReplicas bool) (addrs []string, replicas bo
 	from := c.masters
 	if preferReplicas && len(c.replicas) > 0 {
 		from = c.replicas
-		replicas = true
 	}
 
 	// grab a slice of addresses
-	addrs = make([]string, 0, len(from))
+	addrs := make([]string, 0, len(from))
 	for addr := range from {
 		addrs = append(addrs, addr)
 	}
 	c.mu.Unlock()
 
-	return addrs, replicas
+	return addrs
 }
 
 // Dial returns a query connection that dials a node without using its pool.
@@ -493,10 +491,20 @@ func (c *Cluster) Dial() (QueryConn, error) {
 	return WrapConn(conn), nil
 }
 
-// Get returns a query connection that pins commands to a single node.
+// GetQuery returns a query connection that pins commands to a single node.
 // Close it after use. Raw returns its underlying *ClusterConn.
-func (c *Cluster) Get() QueryConn {
+func (c *Cluster) GetQuery() QueryConn {
 	return WrapConn(c.newConn(false))
+}
+
+// GetPubSub gets a subscription connection pinned to one node. Close it after use.
+func (c *Cluster) GetPubSub() PubSubConn {
+	return WrapPubSubConn(c.newConn(false))
+}
+
+// GetStream gets a stream connection pinned to one node. Close it after use.
+func (c *Cluster) GetStream() StreamConn {
+	return WrapStreamConn(c.newConn(false))
 }
 
 func (c *Cluster) newConn(forceDial bool) *ClusterConn {
@@ -507,53 +515,6 @@ func (c *Cluster) newConn(forceDial bool) *ClusterConn {
 		forceDial: forceDial,
 		err:       c.err,
 	}
-}
-
-// EachNode calls fn for each node in the cluster, with a connection bound to
-// that node. The connection is automatically closed (and potentially returned
-// to the pool if Cluster.CreatePool is set) after the function executes. Note
-// that conn is not a RetryConn and using one is inappropriate, as the goal of
-// EachNode is to connect to specific nodes, not to target specific keys. The
-// visited nodes are those that are known at the time of the call - it does not
-// force a refresh of the cluster layout. If no nodes are known, it returns an
-// error.
-//
-// If fn returns an error, no more nodes are visited and that error is returned
-// by EachNode. If replicas is true, it will visit each replica node instead,
-// otherwise the primary nodes are visited. Keep in mind that if replicas is
-// true, it will visit all known replicas - which is great e.g. to run
-// diagnostics on each node, but can be surprising if the goal is e.g. to
-// collect all keys, as it is possible that more than one node is acting as
-// replica for the same primary, meaning that the same keys could be seen
-// multiple times - you should be prepared to handle this scenario. The
-// connection provided to fn is not a ReadOnly connection (conn.ReadOnly hasn't
-// been called on it), it is up to fn to execute the READONLY redis command if
-// required.
-func (c *Cluster) EachNode(replicas bool, fn func(addr string, conn Conn) error) error {
-	addrs, ok := c.getNodeAddrs(replicas)
-	if len(addrs) == 0 || replicas && !ok {
-		return errors.New("redigox: cluster no known node address")
-	}
-
-	for _, addr := range addrs {
-		conn, err := c.getConnForAddr(addr, false)
-		cconn := &ClusterConn{
-			cluster:   c,
-			boundAddr: addr,
-			rc:        conn,
-			// in case of error, create a failed connection and still call fn, so
-			// that it can decide whether or not to keep visiting nodes.
-			err: err,
-		}
-		err = func() error {
-			defer func() { reportError(cconn.Close()) }()
-			return fn(addr, cconn)
-		}()
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // Close releases the resources used by the cluster. It closes all the pools

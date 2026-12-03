@@ -69,7 +69,7 @@ func TestStreamConn(t *testing.T) {
 	require.NoError(t, err)
 	raw, err := redigox.Dial("tcp", addr)
 	require.NoError(t, err)
-	stream := redigox.WrapConn(raw).Stream()
+	stream := redigox.WrapStreamConn(raw)
 	defer stream.Close()
 	const key = "stream-api-test"
 	t.Cleanup(func() {

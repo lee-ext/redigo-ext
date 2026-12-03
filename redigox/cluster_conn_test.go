@@ -11,6 +11,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestScriptCommandSlot(t *testing.T) {
+	const key = "lua:{orders}"
+	require.Equal(t, Slot(key), cmdSlot("EVAL", []any{"return KEYS[1]", 1, key}))
+	require.Equal(t, Slot(key), cmdSlot("evalsha", []any{"digest", []byte("1"), []byte(key)}))
+	require.Equal(t, -1, cmdSlot("EVAL", []any{"return ARGV[1]", "0", key}))
+	require.Equal(t, -1, cmdSlot("EVALSHA", []any{"digest", int64(1)}))
+}
+
 // Test the conn.ReadOnly behaviour in a cluster setup with 1 replica per
 // node.
 func testConnReadOnlyWithReplicas(t *testing.T, ports []string) {
@@ -41,7 +49,7 @@ func testConnReadOnlyWithReplicas(t *testing.T, ports []string) {
 }
 
 func testRetryReadOnlyConn(t *testing.T, c *Cluster, masters []string, replicas []string) {
-	conn := c.Get().Raw().(*ClusterConn)
+	conn := c.GetQuery().Raw().(*ClusterConn)
 	defer func() { _ = conn.Close() }()
 
 	assert.NoError(t, conn.ReadOnly(), "ReadOnly")
@@ -86,7 +94,7 @@ func assertBoundTo(t *testing.T, conn *ClusterConn, ports []string) string {
 }
 
 func testReadOnlyWithRandomConn(t *testing.T, c *Cluster, replicas []string) {
-	conn := c.Get().Raw().(*ClusterConn)
+	conn := c.GetQuery().Raw().(*ClusterConn)
 	defer func() { _ = conn.Close() }()
 
 	assert.NoError(t, conn.ReadOnly(), "ReadOnly")
@@ -97,13 +105,13 @@ func testReadOnlyWithRandomConn(t *testing.T, c *Cluster, replicas []string) {
 }
 
 func testReadWriteFromReplica(t *testing.T, c *Cluster, replicas []string) {
-	conn1 := c.Get().Raw()
+	conn1 := c.GetQuery().Raw()
 	defer func() { _ = conn1.Close() }()
 
 	_, err := conn1.Do("SET", "k1", "a")
 	assert.NoError(t, err, "SET on master")
 
-	conn2 := c.Get().Raw().(*ClusterConn)
+	conn2 := c.GetQuery().Raw().(*ClusterConn)
 	defer func() { _ = conn2.Close() }()
 	_ = conn2.ReadOnly()
 
@@ -145,7 +153,7 @@ func testReadWriteFromReplica(t *testing.T, c *Cluster, replicas []string) {
 }
 
 func testWithReplicaBindEmptySlot(t *testing.T, c *Cluster) {
-	conn := c.Get().Raw()
+	conn := c.GetQuery().Raw()
 	defer func() { _ = conn.Close() }()
 
 	// key "a" is not in node at [0], so will generate a refresh and connect
@@ -165,7 +173,7 @@ func testWithReplicaBindEmptySlot(t *testing.T, c *Cluster) {
 }
 
 func testWithReplicaBindRandomWithoutNode(t *testing.T, c *Cluster) {
-	conn := c.Get().Raw()
+	conn := c.GetQuery().Raw()
 	defer func() { _ = conn.Close() }()
 	if err := conn.(*ClusterConn).Bind(); assert.Error(t, err, "Bind fails") {
 		assert.Contains(t, err.Error(), "failed to get a connection", "expected message")
@@ -203,7 +211,7 @@ func testConnReadOnlyNoReplica(t *testing.T, ports []string) {
 	defer func() { _ = c.Close() }()
 	require.NoError(t, c.Refresh(), "Refresh")
 
-	conn := c.Get().Raw()
+	conn := c.GetQuery().Raw()
 	defer func() { _ = conn.Close() }()
 	cc := conn.(*ClusterConn)
 	assert.NoError(t, cc.ReadOnly(), "ReadOnly")
@@ -218,7 +226,7 @@ func testConnReadOnlyNoReplica(t *testing.T, ports []string) {
 		assert.Equal(t, int64(1), v, "expected result")
 	}
 
-	conn2 := c.Get().Raw()
+	conn2 := c.GetQuery().Raw()
 	defer func() { _ = conn2.Close() }()
 	cc2 := conn2.(*ClusterConn)
 	assert.NoError(t, cc2.Bind(), "Bind")
@@ -233,7 +241,7 @@ func testConnBind(t *testing.T, ports []string) {
 	defer func() { _ = c.Close() }()
 	require.NoError(t, c.Refresh(), "Refresh")
 
-	conn := c.Get().Raw().(*ClusterConn)
+	conn := c.GetQuery().Raw().(*ClusterConn)
 	defer func() { _ = conn.Close() }()
 
 	if err := conn.Bind("A", "B"); assert.Error(t, err, "Bind with different keys") {
@@ -244,7 +252,7 @@ func testConnBind(t *testing.T, ports []string) {
 		assert.Contains(t, err.Error(), "connection already bound", "expected message")
 	}
 
-	conn2 := c.Get().Raw().(*ClusterConn)
+	conn2 := c.GetQuery().Raw().(*ClusterConn)
 	defer func() { _ = conn2.Close() }()
 
 	assert.NoError(t, conn2.Bind(), "Bind without key")
@@ -258,7 +266,7 @@ func testConnBlankDo(t *testing.T, ports []string) {
 	defer func() { _ = c.Close() }()
 	require.NoError(t, c.Refresh(), "Refresh")
 
-	conn := c.Get().Raw()
+	conn := c.GetQuery().Raw()
 	defer func() { _ = conn.Close() }()
 	cconn := conn.(*ClusterConn)
 
@@ -287,7 +295,7 @@ func testConnWithTimeout(t *testing.T, ports []string) {
 }
 
 func testConnDoWithTimeout(t *testing.T, c *Cluster) {
-	conn1 := c.Get().Raw().(*ClusterConn)
+	conn1 := c.GetQuery().Raw().(*ClusterConn)
 	defer func() { _ = conn1.Close() }()
 
 	// Do fails because the default timeout is 1s, but command blocks for 2s
@@ -299,7 +307,7 @@ func testConnDoWithTimeout(t *testing.T, c *Cluster) {
 		}
 	}
 
-	conn2 := c.Get().Raw().(*ClusterConn)
+	conn2 := c.GetQuery().Raw().(*ClusterConn)
 	defer func() { _ = conn2.Close() }()
 
 	// DoWithTimeout succeeds because overrides timeout with 3s.
@@ -309,7 +317,7 @@ func testConnDoWithTimeout(t *testing.T, c *Cluster) {
 }
 
 func testConnReceiveWithTimeout(t *testing.T, c *Cluster) {
-	conn1 := c.Get().Raw().(*ClusterConn)
+	conn1 := c.GetQuery().Raw().(*ClusterConn)
 	defer func() { _ = conn1.Close() }()
 
 	assert.NoError(t, conn1.Send("BLPOP", "x", 2), "Send")
@@ -324,7 +332,7 @@ func testConnReceiveWithTimeout(t *testing.T, c *Cluster) {
 		}
 	}
 
-	conn2 := c.Get().Raw().(*ClusterConn)
+	conn2 := c.GetQuery().Raw().(*ClusterConn)
 	defer func() { _ = conn2.Close() }()
 
 	// ReceiveWithTimeout succeeds with timeout of 3s vs Block command for 2s
@@ -341,7 +349,7 @@ func TestConnClose(t *testing.T) {
 	}
 	defer func() { _ = c.Close() }()
 
-	conn := c.Get().Raw()
+	conn := c.GetQuery().Raw()
 	require.NoError(t, conn.Close(), "Close")
 
 	_, err := conn.Do("A")

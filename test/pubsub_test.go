@@ -16,7 +16,7 @@ func TestPubSub(t *testing.T) {
 	channel, pattern := prefix+"direct", prefix+"events:*"
 	patternChannel := prefix + "events:order"
 
-	sub := pool.Get().PubSub()
+	sub := pool.GetPubSub()
 	defer sub.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
@@ -28,7 +28,7 @@ func TestPubSub(t *testing.T) {
 	}
 	publish := func(channel string, payload []byte, want int64) {
 		t.Helper()
-		count, present, err := pool.Get().OnceCmd("PUBLISH", channel, payload).Get[int64]()
+		count, present, err := pool.GetQuery().OnceCmd("PUBLISH", channel, payload).Get[int64]()
 		require.NoError(t, err)
 		require.True(t, present)
 		require.Equal(t, want, count)

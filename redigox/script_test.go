@@ -15,12 +15,15 @@
 package redigox_test
 
 import (
+	"context"
+	"crypto/rand"
 	"fmt"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/gomodule/redigo/redigox"
+	"github.com/stretchr/testify/require"
 )
 
 var (
@@ -103,4 +106,38 @@ func TestScript(t *testing.T) {
 		t.Errorf("s.Send(c, ..); c.Receive() = %v, want %v", v, reply)
 	}
 
+}
+
+func TestEval(t *testing.T) {
+	raw, err := redigox.DialDefaultServer()
+	require.NoError(t, err)
+	conn := redigox.WrapConn(raw)
+	defer conn.Close()
+
+	script := redigox.NewScript(-1, "--"+rand.Text()+"\nreturn {KEYS[1], tonumber(ARGV[1])}")
+	key := "lua:test"
+	hasScript, present, err := conn.Cmd("SCRIPT", "EXISTS", script.Hash()).GetSlice[bool]()
+	require.NoError(t, err)
+	require.Equal(t, []bool{false}, hasScript)
+	require.Equal(t, []bool{true}, present)
+
+	tuple, fields, err := conn.EvalWithContext(t.Context(), script, 1, key, "42").GetT2[string, int64]()
+	require.NoError(t, err)
+	require.Equal(t, [2]bool{true, true}, fields)
+	require.Equal(t, redigox.T2[string, int64]{V0: key, V1: 42}, tuple)
+
+	hasScript, _, err = conn.Cmd("SCRIPT", "EXISTS", script.Hash()).GetSlice[bool]()
+	require.NoError(t, err)
+	require.Equal(t, []bool{true}, hasScript)
+
+	tuple, fields, err = conn.Eval(script, 1, key, "43").GetT2[string, int64]()
+	require.NoError(t, err)
+	require.Equal(t, [2]bool{true, true}, fields)
+	require.Equal(t, redigox.T2[string, int64]{V0: key, V1: 43}, tuple)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, _, err = conn.EvalWithContext(ctx, script, 1, key, "44").GetT2[string, int64]()
+	require.ErrorIs(t, err, context.Canceled)
+	require.NoError(t, conn.Err())
 }

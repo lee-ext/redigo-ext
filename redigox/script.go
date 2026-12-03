@@ -18,7 +18,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
-	"io"
+	"errors"
 	"strings"
 )
 
@@ -32,28 +32,20 @@ type Script struct {
 
 // NewScript returns a new script object. If keyCount is greater than or equal
 // to zero, then the count is automatically inserted in the EVAL command
-// argument list. If keyCount is less than zero, then the application supplies
-// the count as the first value in the keysAndArgs argument to the Do, Send and
-// SendHash methods.
+// argument list. If keyCount is negative, pass the count before the keys and
+// arguments when executing or sending the script.
 func NewScript(keyCount int, src string) *Script {
-	h := sha1.New()
-	io.WriteString(h, src) // nolint: errcheck
-	return &Script{keyCount, src, hex.EncodeToString(h.Sum(nil))}
+	hash := sha1.Sum([]byte(src))
+	return &Script{keyCount: keyCount, src: src, hash: hex.EncodeToString(hash[:])}
 }
 
 func (s *Script) args(spec string, keysAndArgs []any) []any {
-	var args []any
-	if s.keyCount < 0 {
-		args = make([]any, 1+len(keysAndArgs))
-		args[0] = spec
-		copy(args[1:], keysAndArgs)
-	} else {
-		args = make([]any, 2+len(keysAndArgs))
-		args[0] = spec
-		args[1] = s.keyCount
-		copy(args[2:], keysAndArgs)
+	args := make([]any, 1, len(keysAndArgs)+2)
+	args[0] = spec
+	if s.keyCount >= 0 {
+		args = append(args, s.keyCount)
 	}
-	return args
+	return append(args, keysAndArgs...)
 }
 
 // Hash returns the script hash.
@@ -61,16 +53,27 @@ func (s *Script) Hash() string {
 	return s.hash
 }
 
+// Eval executes a Lua script and returns its reply for typed queries.
+func (q QueryConn) Eval(script *Script, keysAndArgs ...any) Result {
+	return receivedResult(script.Do(q.c, keysAndArgs...))
+}
+
+// EvalWithContext is like Eval with cancellation.
+func (q QueryConn) EvalWithContext(ctx context.Context, script *Script, keysAndArgs ...any) Result {
+	return receivedResult(script.DoContext(ctx, q.c, keysAndArgs...))
+}
+
+// DoContext is like Do with cancellation.
 func (s *Script) DoContext(ctx context.Context, c Conn, keysAndArgs ...any) (any, error) {
-	cwt, ok := c.(ConnWithContext)
-	if !ok {
-		return nil, errContextNotSupported
+	if c == nil {
+		return nil, errNoConn
 	}
-	v, err := cwt.DoContext(ctx, "EVALSHA", s.args(s.hash, keysAndArgs)...)
-	if e, ok := err.(Error); ok && strings.HasPrefix(string(e), "NOSCRIPT ") {
-		v, err = cwt.DoContext(ctx, "EVAL", s.args(s.src, keysAndArgs)...)
-	}
-	return v, err
+	return s.eval(func(command string, args ...any) (any, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return DoContext(c, ctx, command, args...)
+	}, keysAndArgs)
 }
 
 // Do evaluates the script. Under the covers, Do optimistically evaluates the
@@ -78,11 +81,21 @@ func (s *Script) DoContext(ctx context.Context, c Conn, keysAndArgs ...any) (any
 // not loaded, then Do evaluates the script using the EVAL command (thus
 // causing the script to load).
 func (s *Script) Do(c Conn, keysAndArgs ...any) (any, error) {
-	v, err := c.Do("EVALSHA", s.args(s.hash, keysAndArgs)...)
-	if err != nil && strings.HasPrefix(err.Error(), "NOSCRIPT ") {
-		v, err = c.Do("EVAL", s.args(s.src, keysAndArgs)...)
+	if c == nil {
+		return nil, errNoConn
 	}
-	return v, err
+	return s.eval(c.Do, keysAndArgs)
+}
+
+func (s *Script) eval(do func(string, ...any) (any, error), keysAndArgs []any) (any, error) {
+	if s == nil {
+		return nil, errors.New("redigox: nil script")
+	}
+	reply, err := do("EVALSHA", s.args(s.hash, keysAndArgs)...)
+	if err != nil && strings.HasPrefix(err.Error(), "NOSCRIPT ") {
+		return do("EVAL", s.args(s.src, keysAndArgs)...)
+	}
+	return reply, err
 }
 
 // SendHash evaluates the script without waiting for the reply. The script is

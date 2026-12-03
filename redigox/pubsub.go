@@ -22,17 +22,17 @@ import (
 // PubSubConn uses a dedicated connection for channel and pattern subscriptions.
 // It supports one reader and one writer. Close it after they have stopped.
 type PubSubConn struct {
-	q QueryConn
+	c Conn
 }
 
-// PubSub uses this connection for subscriptions. Close the PubSubConn when
-// done and avoid using q for other operations while the PubSubConn is active.
-func (q QueryConn) PubSub() PubSubConn {
-	return PubSubConn{q: q}
+// WrapPubSubConn uses conn as a dedicated subscription connection.
+// Closing the PubSubConn closes conn.
+func WrapPubSubConn(conn Conn) PubSubConn {
+	return PubSubConn{c: conn}
 }
 
 // Close closes or returns the underlying connection.
-func (p PubSubConn) Close() { p.q.Close() }
+func (p PubSubConn) Close() { closeConn(p.c) }
 
 // PubSubEvent is a message, subscription update, or ping response.
 type PubSubEvent interface {
@@ -87,14 +87,17 @@ func (p PubSubConn) Ping(data string) error {
 }
 
 func (p PubSubConn) send(command string, channels []string) error {
+	if p.c == nil {
+		return errNoConn
+	}
 	args := make([]any, len(channels))
 	for i, channel := range channels {
 		args[i] = channel
 	}
-	if err := p.q.Send(command, args...); err != nil {
+	if err := p.c.Send(command, args...); err != nil {
 		return err
 	}
-	return p.q.Flush()
+	return p.c.Flush()
 }
 
 // Receive reads the next event. Canceling an in-flight receive closes the
@@ -103,10 +106,10 @@ func (p PubSubConn) Receive(ctx context.Context) (PubSubEvent, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if p.q.c == nil {
+	if p.c == nil {
 		return nil, errNoConn
 	}
-	reply, err := ReceiveContext(p.q.c, ctx)
+	reply, err := ReceiveContext(p.c, ctx)
 	if err != nil {
 		return nil, err
 	}

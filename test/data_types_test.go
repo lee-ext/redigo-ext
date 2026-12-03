@@ -17,7 +17,7 @@ func TestDataTypes(t *testing.T) {
 		for i := range 8 {
 			t.Run(strconv.Itoa(i), func(t *testing.T) {
 				t.Parallel()
-				conn := pool.Get()
+				conn := pool.GetQuery()
 				t.Cleanup(conn.Close)
 				value, present, err := conn.Cmd("ECHO", i).Get[int64]()
 				require.NoError(t, err)
@@ -30,7 +30,7 @@ func TestDataTypes(t *testing.T) {
 	require.Positive(t, stats.IdleCount)
 	require.Equal(t, stats.IdleCount, stats.ActiveCount)
 
-	conn := pool.Get()
+	conn := pool.GetQuery()
 	t.Cleanup(conn.Close)
 	raw := conn.Raw()
 

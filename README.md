@@ -26,7 +26,7 @@ func main() {
 	}
 	defer pool.Close()
 
-	conn := pool.Get()
+	conn := pool.GetQuery()
 	defer conn.Close()
 
 	name, present, err := conn.Cmd("GET", "user:42:name").Get[string]()
@@ -40,7 +40,11 @@ func main() {
 }
 ```
 
-Share the pool across goroutines and borrow a `QueryConn` with `pool.Get()` for each operation. For a single typed command, `pool.Get().OnceCmd("GET", key).Get[string]()` returns the connection automatically. Close it yourself when you use the same connection for multiple commands. `pool.Do` borrows and returns a connection for one raw command.
+Share the pool across goroutines and borrow a `QueryConn` with `pool.GetQuery()` for each operation. For a single typed command, `pool.GetQuery().OnceCmd("GET", key).Get[string]()` returns the connection automatically. Close it yourself when you use the same connection for multiple commands. `pool.Do` borrows and returns a connection for one raw command.
+
+Use `GetQuery`, `GetPubSub`, and `GetStream` on either a pool or a cluster. Use `pool.GetQueryWithContext(ctx)` to limit how long borrowing a query connection can take.
+
+For a dedicated connection from `Dial`, use `WrapPubSubConn` or `WrapStreamConn` directly with the returned `Conn`.
 
 Cleanup errors are written to standard error by default. Use `redigox.SetErrorHandler(func(err error) { log.Print(err) })` to route them to your own logger, or pass `nil` to disable reporting.
 
@@ -49,7 +53,7 @@ Cleanup errors are written to standard error by default. Use `redigox.SetErrorHa
 ## Pipelines
 
 ```go
-conn := pool.Get()
+conn := pool.GetQuery()
 defer conn.Close()
 
 keys := []string{"user:42:name", "user:43:name"}
@@ -82,7 +86,7 @@ for _, key := range keys {
 Keep a dedicated connection for subscription events and publish on a separate connection. Read the subscription acknowledgment before depending on message delivery. [Redis Pub/Sub](https://redis.io/docs/latest/develop/pubsub/)
 
 ```go
-sub := pool.Get().PubSub()
+sub := pool.GetPubSub()
 defer sub.Close()
 
 if err := sub.Subscribe("orders"); err != nil {
@@ -104,10 +108,29 @@ for {
 }
 ```
 
+## Lua scripts
+
+```go
+script := redigox.NewScript(1, "return {KEYS[1], tonumber(ARGV[1])}")
+conn := pool.GetQuery()
+defer conn.Close()
+
+row, present, err := conn.Eval(script, "orders:42", "7").GetT2[string, int64]()
+if err != nil {
+	log.Print(err)
+	return
+}
+if present[0] && present[1] {
+	fmt.Println(row.V0, row.V1)
+}
+```
+
+`Eval` returns the same `Result` as `Cmd`. It tries `EVALSHA` first and runs `EVAL` when Redis returns `NOSCRIPT`. Use `EvalWithContext` to pass a deadline or cancellation signal. To queue a script in a pipeline, use `script.Send(conn.Raw(), args...)` and decode the reply with `conn.Receive()`. [EVALSHA](https://redis.io/docs/latest/commands/evalsha/) · [EVAL](https://redis.io/docs/latest/commands/eval/)
+
 ## Streams
 
 ```go
-stream := pool.Get().Stream()
+stream := pool.GetStream()
 defer stream.Close()
 
 batches, err := stream.ReadWithContext(ctx,
@@ -141,7 +164,7 @@ if err != nil {
 }
 defer cluster.Close()
 
-conn := cluster.Get()
+conn := cluster.GetQuery()
 defer conn.Close()
 
 value, present, err := conn.Cmd("GET", "user:42:name").Get[string]()
@@ -154,7 +177,7 @@ if present {
 }
 ```
 
-`DialCluster` discovers hash slots and creates per-node pools on demand. A connection borrowed with `cluster.Get()` pins to one node. `cluster.Do` follows `MOVED` and `ASK` redirects for a single raw command and releases the connection when finished. Multi-key commands require their keys to share a hash slot. Use a common hash tag such as `{user:42}`.
+`DialCluster` discovers hash slots and creates per-node pools on demand. A connection borrowed with `cluster.GetQuery()` pins to one node. `cluster.Do` follows `MOVED` and `ASK` redirects for a single raw command and releases the connection when finished. Multi-key commands require their keys to share a hash slot. Use a common hash tag such as `{user:42}`.
 
 ## Integration tests
 

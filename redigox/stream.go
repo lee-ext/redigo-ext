@@ -10,17 +10,24 @@ import (
 // StreamConn runs stream commands on one connection. Use it from one goroutine
 // at a time. A blocking read occupies the connection until it returns.
 type StreamConn struct {
-	q QueryConn
+	c Conn
 }
 
-// Stream uses this dedicated connection for stream commands. Close the
-// StreamConn when done and avoid using q while the StreamConn is active.
-func (q QueryConn) Stream() StreamConn {
-	return StreamConn{q: q}
+// WrapStreamConn uses conn as a dedicated stream connection.
+// Closing the StreamConn closes conn.
+func WrapStreamConn(conn Conn) StreamConn {
+	return StreamConn{c: conn}
 }
 
 // Close closes or returns the underlying connection.
-func (s StreamConn) Close() { s.q.Close() }
+func (s StreamConn) Close() { closeConn(s.c) }
+
+func (s StreamConn) do(command string, args ...any) (any, error) {
+	if s.c == nil {
+		return nil, errNoConn
+	}
+	return s.c.Do(command, args...)
+}
 
 // StreamCursor identifies a stream and the starting ID for a read.
 type StreamCursor struct {
@@ -40,7 +47,7 @@ type StreamReadOptions struct {
 // Add appends alternating fields and values and returns the new entry ID.
 // Pass "*" to let the server generate the ID.
 func (s StreamConn) Add(key, id string, fields ...any) (string, error) {
-	reply, err := s.q.Cmd("XADD", append([]any{key, id}, fields...)...).reply()
+	reply, err := s.do("XADD", append([]any{key, id}, fields...)...)
 	if err != nil {
 		return "", err
 	}
@@ -54,7 +61,7 @@ func (s StreamConn) Range(key, start, end string, count int) ([]StreamMsg, error
 	if count > 0 {
 		args = append(args, "COUNT", count)
 	}
-	reply, err := s.q.Cmd("XRANGE", args...).reply()
+	reply, err := s.do("XRANGE", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +75,7 @@ func (s StreamConn) CreateGroup(key, group, id string, mkStream bool) error {
 	if mkStream {
 		args = append(args, "MKSTREAM")
 	}
-	_, err := s.q.Cmd("XGROUP", args...).reply()
+	_, err := s.do("XGROUP", args...)
 	return err
 }
 
@@ -103,7 +110,7 @@ func (s StreamConn) Ack(key, group string, ids ...string) (int64, error) {
 	for _, id := range ids {
 		args = append(args, id)
 	}
-	reply, err := s.q.Cmd("XACK", args...).reply()
+	reply, err := s.do("XACK", args...)
 	if err != nil {
 		return 0, err
 	}
@@ -117,7 +124,7 @@ func (s StreamConn) readWithContext(ctx context.Context, command string, args []
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if s.q.c == nil {
+	if s.c == nil {
 		return nil, errNoConn
 	}
 	if options.Count > 0 {
@@ -141,7 +148,7 @@ func (s StreamConn) readWithContext(ctx context.Context, command string, args []
 
 	var reply any
 	var err error
-	if cluster, ok := s.q.c.(*ClusterConn); ok {
+	if cluster, ok := s.c.(*ClusterConn); ok {
 		slot := Slot(cursors[0].Key)
 		for _, cursor := range cursors[1:] {
 			if Slot(cursor.Key) != slot {
@@ -150,7 +157,7 @@ func (s StreamConn) readWithContext(ctx context.Context, command string, args []
 		}
 		reply, err = cluster.doContext(ctx, slot, command, args...)
 	} else {
-		reply, err = DoContext(s.q.c, ctx, command, args...)
+		reply, err = DoContext(s.c, ctx, command, args...)
 	}
 	if err != nil || reply == nil {
 		return nil, err

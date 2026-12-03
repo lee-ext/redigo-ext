@@ -70,7 +70,7 @@ func TestConnTimeout(t *testing.T) {
 
 func TestPoolConnTimeout(t *testing.T) {
 	p := &redigox.Pool{Dial: func() (redigox.Conn, error) { return timeoutTestConn(0), nil }}
-	testTimeout(t, p.Get().Raw())
+	testTimeout(t, p.GetQuery().Raw())
 }
 
 type contextDeadTestConn int
@@ -119,5 +119,5 @@ func TestConnContext(t *testing.T) {
 
 func TestPoolConnContext(t *testing.T) {
 	p := redigox.Pool{Dial: func() (redigox.Conn, error) { return contextDeadTestConn(0), nil }}
-	testcontext(t, p.Get().Raw())
+	testcontext(t, p.GetQuery().Raw())
 }

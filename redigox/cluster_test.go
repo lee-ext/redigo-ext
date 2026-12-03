@@ -50,8 +50,6 @@ func TestClusterRedis(t *testing.T) {
 	t.Run("conn with timeout", func(t *testing.T) { testConnWithTimeout(t, ports) })
 	t.Run("retry conn too many attempts", func(t *testing.T) { testRetryConnTooManyAttempts(t, ports) })
 	t.Run("retry conn moved", func(t *testing.T) { testRetryConnMoved(t, ports) })
-	t.Run("each node none", func(t *testing.T) { testEachNodeNone(t, ports) })
-	t.Run("each node some", func(t *testing.T) { testEachNodeSome(t, ports) })
 	t.Run("retry conn trigger refresh", func(t *testing.T) { testRetryConnTriggerRefreshes(t, ports) })
 }
 
@@ -74,7 +72,7 @@ func testClusterQueries(t *testing.T, ports []string) {
 	require.NoError(t, err)
 
 	t.Run("typed query", func(t *testing.T) {
-		conn := cluster.Get()
+		conn := cluster.GetQuery()
 		t.Cleanup(conn.Close)
 		number, present, err := conn.Cmd("GET", []byte(second)).Get[int64]()
 		require.NoError(t, err)
@@ -83,7 +81,7 @@ func testClusterQueries(t *testing.T, ports []string) {
 	})
 
 	t.Run("pipeline", func(t *testing.T) {
-		conn := cluster.Get()
+		conn := cluster.GetQuery()
 		t.Cleanup(conn.Close)
 		require.NoError(t, conn.Raw().(*ClusterConn).Bind(first))
 		value, present, err := conn.Cmd("GET", first).Get[string]()
@@ -138,8 +136,6 @@ func TestClusterRedisWithReplica(t *testing.T) {
 
 	t.Run("refresh startup nodes a replica", func(t *testing.T) { testClusterRefreshStartWithReplica(t, ports) })
 	t.Run("conn readonly", func(t *testing.T) { testConnReadOnlyWithReplicas(t, ports) })
-	t.Run("each node some", func(t *testing.T) { testEachNodeSomeWithReplica(t, ports) })
-	t.Run("each node scan keys", func(t *testing.T) { testEachNodeScanKeysWithReplica(t, ports) })
 	t.Run("layout refresh", func(t *testing.T) { testLayoutRefreshWithReplica(t, ports) })
 	t.Run("layout moved", func(t *testing.T) { testLayoutMovedWithReplica(t, ports) })
 }
@@ -162,253 +158,6 @@ func assertMapping(t *testing.T, mapping [HashSlots][]string, masterPorts, repli
 			}
 		}
 	}
-}
-
-func testEachNodeNone(t *testing.T, _ []string) {
-	c := &Cluster{}
-	defer func() { _ = c.Close() }()
-
-	// no known node
-	var count int
-	err := c.EachNode(false, func(addr string, conn Conn) error {
-		count++
-		return nil
-	})
-	if assert.Error(t, err) {
-		assert.Contains(t, err.Error(), "no known node")
-	}
-	assert.Equal(t, 0, count)
-
-	// no known replica
-	count = 0
-	err = c.EachNode(true, func(addr string, conn Conn) error {
-		count++
-		return nil
-	})
-	if assert.Error(t, err) {
-		assert.Contains(t, err.Error(), "no known node")
-	}
-	assert.Equal(t, 0, count)
-}
-
-func assertNodeIdentity(t *testing.T, conn Conn, gotAddr, wantPort, wantRole string) {
-	assertNodeIdentityIn(t, conn, gotAddr, wantRole, map[string]bool{wantPort: true})
-}
-
-func assertNodeIdentityIn(t *testing.T, conn Conn, gotAddr, wantRole string, portIn map[string]bool) {
-	var foundPort string
-	for port := range portIn {
-		if strings.HasSuffix(gotAddr, port) {
-			foundPort = port
-			delete(portIn, port)
-		}
-	}
-	assert.NotEmpty(t, foundPort, "address not in %#v", portIn)
-	reply, err := conn.Do("ROLE")
-	require.NoError(t, err)
-	vs, err := Values(reply)
-	require.NoError(t, err)
-
-	var role string
-	_, err = Scan(vs, &role)
-	require.NoError(t, err)
-	assert.Equal(t, wantRole, role)
-
-	reply, err = conn.Do("INFO", "server")
-	require.NoError(t, err)
-	info, err := String(reply)
-	require.NoError(t, err)
-	assert.Contains(t, info, "tcp_port"+foundPort)
-}
-
-func testEachNodeSome(t *testing.T, ports []string) {
-	c := &Cluster{
-		StartupNodes: []string{ports[0]},
-	}
-	defer func() { _ = c.Close() }()
-
-	// only the single startup node at the moment
-	var count int
-	err := c.EachNode(false, func(addr string, conn Conn) error {
-		count++
-		assertNodeIdentity(t, conn, addr, ports[0], "master")
-		return nil
-	})
-	assert.NoError(t, err)
-	assert.Equal(t, 1, count)
-
-	// no known replica
-	count = 0
-	err = c.EachNode(true, func(addr string, conn Conn) error {
-		count++
-		return nil
-	})
-	if assert.Error(t, err) {
-		assert.Contains(t, err.Error(), "no known node")
-	}
-	assert.Equal(t, 0, count)
-
-	require.NoError(t, c.Refresh())
-
-	portsIn := make(map[string]bool, len(ports))
-	for _, port := range ports {
-		portsIn[port] = true
-	}
-
-	count = 0
-	err = c.EachNode(false, func(addr string, conn Conn) error {
-		count++
-		assertNodeIdentityIn(t, conn, addr, "master", portsIn)
-		return nil
-	})
-	assert.NoError(t, err)
-	assert.Equal(t, len(ports), count)
-
-	// no known replica
-	count = 0
-	err = c.EachNode(true, func(addr string, conn Conn) error {
-		count++
-		return nil
-	})
-	if assert.Error(t, err) {
-		assert.Contains(t, err.Error(), "no known node")
-	}
-	assert.Equal(t, 0, count)
-}
-
-func testEachNodeSomeWithReplica(t *testing.T, ports []string) {
-	c := &Cluster{
-		StartupNodes: []string{ports[0]},
-	}
-	defer func() { _ = c.Close() }()
-
-	// only the single startup node at the moment
-	var count int
-	err := c.EachNode(false, func(addr string, conn Conn) error {
-		count++
-		assertNodeIdentity(t, conn, addr, ports[0], "master")
-		return nil
-	})
-	assert.NoError(t, err)
-	assert.Equal(t, 1, count)
-
-	// no known replica
-	count = 0
-	err = c.EachNode(true, func(addr string, conn Conn) error {
-		count++
-		return nil
-	})
-	if assert.Error(t, err) {
-		assert.Contains(t, err.Error(), "no known node")
-	}
-	assert.Equal(t, 0, count)
-
-	require.NoError(t, c.Refresh())
-
-	// visit each primary
-	primaries, replicas := ports[:NumClusterNodes], ports[NumClusterNodes:]
-	portsIn := make(map[string]bool, len(primaries))
-	for _, port := range primaries {
-		portsIn[port] = true
-	}
-
-	count = 0
-	err = c.EachNode(false, func(addr string, conn Conn) error {
-		count++
-		assertNodeIdentityIn(t, conn, addr, "master", portsIn)
-		return nil
-	})
-	assert.NoError(t, err)
-	assert.Equal(t, len(primaries), count)
-
-	// visit each replica
-	portsIn = make(map[string]bool, len(replicas))
-	for _, port := range replicas {
-		portsIn[port] = true
-	}
-
-	count = 0
-	err = c.EachNode(true, func(addr string, conn Conn) error {
-		count++
-		assertNodeIdentityIn(t, conn, addr, "slave", portsIn)
-		return nil
-	})
-	assert.NoError(t, err)
-	assert.Equal(t, len(replicas), count)
-}
-
-func testEachNodeScanKeysWithReplica(t *testing.T, ports []string) {
-	c := &Cluster{
-		StartupNodes: []string{"127.0.0.1" + ports[0]},
-		CreatePool:   createPool,
-	}
-	defer func() { _ = c.Close() }()
-	require.NoError(t, c.Refresh())
-
-	conn := c.Get().Raw()
-	conn, _ = RetryConn(conn, 3, 100*time.Millisecond)
-	defer func() { _ = conn.Close() }()
-
-	const prefix = "eachnode:"
-	keys := []string{"a", "b", "c", "d", "e"}
-	for i, k := range keys {
-		k = prefix + "{" + k + "}"
-		keys[i] = k
-		_, err := conn.Do("SET", k, i)
-		require.NoError(t, err)
-	}
-	_ = conn.Close() // close it now so it does not show up as in use in stats
-
-	// collect from primaries
-	var gotKeys []string
-	err := c.EachNode(false, func(addr string, conn Conn) error {
-		var cursor int
-		for {
-			var keyList []string
-			reply, err := conn.Do("SCAN", cursor, "MATCH", prefix+"*")
-			require.NoError(t, err)
-			vs, err := Values(reply)
-			require.NoError(t, err)
-			_, err = Scan(vs, &cursor, &keyList)
-			require.NoError(t, err)
-			gotKeys = append(gotKeys, keyList...)
-			if cursor == 0 {
-				return nil
-			}
-		}
-	})
-	require.NoError(t, err)
-	assert.ElementsMatch(t, keys, gotKeys)
-
-	// collect from replicas
-	gotKeys = nil
-	err = c.EachNode(true, func(addr string, conn Conn) error {
-		var cursor int
-		for {
-			var keyList []string
-			reply, err := conn.Do("SCAN", cursor, "MATCH", prefix+"*")
-			require.NoError(t, err)
-			vs, err := Values(reply)
-			require.NoError(t, err)
-			_, err = Scan(vs, &cursor, &keyList)
-			require.NoError(t, err)
-			gotKeys = append(gotKeys, keyList...)
-			if cursor == 0 {
-				return nil
-			}
-		}
-	})
-	require.NoError(t, err)
-	assert.ElementsMatch(t, keys, gotKeys)
-
-	var inuse, idle int
-	stats := c.Stats()
-	for _, st := range stats {
-		inuse += st.ActiveCount - st.IdleCount
-		idle += st.IdleCount
-	}
-	assert.Equal(t, 0, inuse)         // all connections were closed/returned to the pool
-	assert.Equal(t, len(ports), idle) // one for each node, primary + replica
 }
 
 func testLayoutRefreshWithReplica(t *testing.T, ports []string) {
@@ -454,23 +203,14 @@ func testLayoutMovedWithReplica(t *testing.T, ports []string) {
 	}
 	defer func() { _ = c.Close() }()
 
-	conn := c.Get().Raw()
+	conn := c.GetQuery().Raw().(*ClusterConn)
 	defer func() { _ = conn.Close() }()
 
-	// to trigger this properly, first do EachNode (which only knows about the
-	// current node, which serves the bottom tier slots), and request key "a"
-	// which hashes to a high slot. This will result in a MOVED error that will
-	// update the single mapping and trigger a full refresh.
-	var eachCalls int
-	_ = c.EachNode(false, func(_ string, conn Conn) error {
-		eachCalls++
-		_, err := conn.Do("GET", "a")
-		if assert.Error(t, err) {
-			assert.Contains(t, err.Error(), "MOVED")
-		}
-		return nil
-	})
-	assert.Equal(t, 1, eachCalls)
+	// Bind to the startup node before asking for a key in another node's slot.
+	_, _, err := conn.bind(-1)
+	require.NoError(t, err)
+	_, err = conn.Do("GET", "a")
+	require.ErrorContains(t, err, "MOVED")
 
 	// LayoutRefresh call might not have completed yet, so wait for the channel
 	// receive, or fail after a second.
@@ -531,7 +271,7 @@ func TestClusterNoNode(t *testing.T) {
 	c := &Cluster{}
 	defer func() { _ = c.Close() }()
 
-	conn := c.Get().Raw().(*ClusterConn)
+	conn := c.GetQuery().Raw().(*ClusterConn)
 	_, err := conn.Do("A")
 	if assert.Error(t, err, "Do") {
 		assert.Contains(t, err.Error(), "failed to get a connection", "expected message")
@@ -550,7 +290,7 @@ func testClusterNeedsRefresh(t *testing.T, ports []string) {
 	}
 	defer func() { _ = c.Close() }()
 
-	conn := c.Get().Raw().(*ClusterConn)
+	conn := c.GetQuery().Raw().(*ClusterConn)
 	defer func() { _ = conn.Close() }()
 
 	// at this point, no mapping is stored
@@ -586,14 +326,14 @@ func testClusterClose(t *testing.T, ports []string) {
 	require.NoError(t, c.Refresh())
 
 	// get some connections before closing
-	connUnbound := c.Get().Raw()
+	connUnbound := c.GetQuery().Raw()
 	defer func() { _ = connUnbound.Close() }()
 
-	connBound := c.Get().Raw().(*ClusterConn)
+	connBound := c.GetQuery().Raw().(*ClusterConn)
 	defer func() { _ = connBound.Close() }()
 	_ = connBound.Bind("b")
 
-	connRetry := c.Get().Raw()
+	connRetry := c.GetQuery().Raw()
 	defer func() { _ = connRetry.Close() }()
 	connRetry, _ = RetryConn(connRetry, 3, time.Millisecond)
 
@@ -603,16 +343,13 @@ func testClusterClose(t *testing.T, ports []string) {
 	if err := c.Close(); assert.Error(t, err, "Close after Close") {
 		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
 	}
-	if conn := c.Get().Raw(); assert.Error(t, conn.Err(), "Get after Close") {
+	if conn := c.GetQuery().Raw(); assert.Error(t, conn.Err(), "GetQuery after Close") {
 		assert.Contains(t, conn.Err().Error(), "redigox: cluster closed", "expected message")
 	}
 	if _, err := c.Dial(); assert.Error(t, err, "Dial after Close") {
 		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
 	}
 	if err := c.Refresh(); assert.Error(t, err, "Refresh after Close") {
-		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
-	}
-	if err := c.EachNode(false, func(addr string, c Conn) error { return c.Err() }); assert.Error(t, err, "EachNode after Close") {
 		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
 	}
 
@@ -635,7 +372,7 @@ func testClusterClose(t *testing.T, ports []string) {
 
 func testClusterClosedRefresh(t *testing.T, ports []string) {
 	c := &Cluster{StartupNodes: ports}
-	conn := c.Get().Raw()
+	conn := c.GetQuery().Raw()
 	defer func() { _ = conn.Close() }()
 
 	require.NoError(t, c.Close())
@@ -966,14 +703,16 @@ func TestCommands(t *testing.T) {
 	t.Run("stream", func(t *testing.T) {
 		runStreamCommands(t, c)
 	})
+	t.Run("script", func(t *testing.T) {
+		runScriptCommands(t, c)
+	})
 
 	var wg sync.WaitGroup
 	wg.Add(len(cmdsPerGroup))
 	for _, cmds := range cmdsPerGroup {
 		go runCommands(t, c, cmds, &wg)
 	}
-	wg.Add(2)
-	go runScriptCommands(t, c, &wg)
+	wg.Add(1)
 	go runTransactionsCommands(t, c, &wg)
 
 	wg.Wait()
@@ -984,7 +723,7 @@ func TestCommands(t *testing.T) {
 func runTransactionsCommands(t *testing.T, c *Cluster, wg *sync.WaitGroup) {
 	defer wg.Done()
 
-	conn := c.Get().Raw().(*ClusterConn)
+	conn := c.GetQuery().Raw().(*ClusterConn)
 	defer func() { _ = conn.Close() }()
 	require.NoError(t, conn.Bind("tr{a}1", "tr{a}2"), "Bind")
 
@@ -1012,9 +751,7 @@ func runTransactionsCommands(t *testing.T, c *Cluster, wg *sync.WaitGroup) {
 }
 
 func runPubSubCommands(t *testing.T, c *Cluster) {
-	conn, err := c.Dial()
-	require.NoError(t, err)
-	sub := conn.PubSub()
+	sub := c.GetPubSub()
 	defer sub.Close()
 
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
@@ -1030,7 +767,7 @@ func runPubSubCommands(t *testing.T, c *Cluster) {
 	require.NoError(t, sub.Subscribe("e1"))
 	receive(Subscription{Kind: "subscribe", Channel: "e1", Count: 2})
 
-	_, err = c.Do("PUBLISH", "ev1", "a")
+	_, err := c.Do("PUBLISH", "ev1", "a")
 	require.NoError(t, err)
 	receive(Message{Channel: "ev1", Pattern: "ev*", Data: []byte("a")})
 	_, err = c.Do("PUBLISH", "e1", "b")
@@ -1053,7 +790,7 @@ func runStreamCommands(t *testing.T, c *Cluster) {
 		assert.NoError(t, err)
 	})
 
-	writer := c.Get().Stream()
+	writer := c.GetStream()
 	defer writer.Close()
 	require.NoError(t, writer.CreateGroup(key, "workers", "0", true))
 	id, err := writer.Add(key, "*", "name", "order")
@@ -1061,7 +798,7 @@ func runStreamCommands(t *testing.T, c *Cluster) {
 	otherID, err := writer.Add(otherKey, "*", "name", "invoice")
 	require.NoError(t, err)
 
-	reader := c.Get().Stream()
+	reader := c.GetStream()
 	defer reader.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
@@ -1088,43 +825,45 @@ func runStreamCommands(t *testing.T, c *Cluster) {
 	require.EqualValues(t, 1, acknowledged)
 }
 
-func runScriptCommands(t *testing.T, c *Cluster, wg *sync.WaitGroup) {
-	defer wg.Done()
-
-	var script = NewScript(2, `
+func runScriptCommands(t *testing.T, c *Cluster) {
+	const key1, key2 = "scr{a}1", "scr{a}2"
+	script := NewScript(2, `
 		redis.call("SET", KEYS[1], ARGV[1])
 		redis.call("SET", KEYS[2], ARGV[2])
 		return 1
 	`)
 
-	conn := c.Get().Raw().(*ClusterConn)
-	defer func() { _ = conn.Close() }()
-	require.NoError(t, conn.Bind("scr{a}1", "src{a}2"), "Bind")
+	conn := c.GetQuery()
+	defer conn.Close()
 
-	// script.Do, send the whole script
-	v, err := script.Do(conn, "scr{a}1", "scr{a}2", "x", "y")
-	assert.NoError(t, err, "Do script")
-	assert.Equal(t, int64(1), v, "Script result")
+	result, present, err := conn.Eval(script, key1, key2, "x", "y").Get[int64]()
+	require.NoError(t, err)
+	require.True(t, present)
+	require.EqualValues(t, 1, result)
 
-	// send only the hash, should work because the script is now loaded on this node
-	assert.NoError(t, script.SendHash(conn, "scr{a}1", "scr{a}2", "x", "y"), "SendHash")
-	assert.NoError(t, conn.Flush(), "Flush")
-	v, err = conn.Receive()
-	assert.NoError(t, err, "SendHash Receive")
-	assert.Equal(t, int64(1), v, "SendHash Script result")
+	value, present, err := conn.Cmd("GET", key2).Get[string]()
+	require.NoError(t, err)
+	require.True(t, present)
+	require.Equal(t, "y", value)
 
-	// do with keys from different slots
-	_, err = script.Do(conn, "scr{a}1", "scr{b}2", "x", "y")
-	if assert.Error(t, err, "Do script invalid keys") {
-		assert.Contains(t, err.Error(), "CROSSSLOT", "Do script invalid keys")
-	}
+	require.NoError(t, script.SendHash(conn.Raw(), key1, key2, "x", "y"))
+	require.NoError(t, conn.Flush())
+	result, present, err = conn.Receive().Get[int64]()
+	require.NoError(t, err)
+	require.True(t, present)
+	require.EqualValues(t, 1, result)
+
+	_, _, err = conn.Eval(script, key1, "scr{b}2", "x", "y").Get[int64]()
+	require.True(t, IsCrossSlot(err), "%v", err)
+	_, err = conn.Raw().Do("DEL", key1, key2)
+	require.NoError(t, err)
 }
 
 func runCommands(t *testing.T, c *Cluster, cmds []redisCmd, wg *sync.WaitGroup) {
 	defer wg.Done()
 
 	for _, cmd := range cmds {
-		conn := c.Get().Raw()
+		conn := c.GetQuery().Raw()
 		res, err := conn.Do(cmd.name, cmd.args...)
 		if cmd.errMsg != "" {
 			if assert.Error(t, err, cmd.name) {

@@ -110,8 +110,8 @@
 //
 // # Publish and Subscribe
 //
-// Use QueryConn.PubSub for typed subscription events. Keep the subscription
-// connection dedicated and publish on a separate connection.
+// Use GetPubSub on a Pool or Cluster for typed subscription events, or use
+// WrapPubSubConn with a dedicated Conn. Publish on a separate connection.
 //
 // Use the Send, Flush and Receive methods to implement Pub/Sub subscribers.
 //

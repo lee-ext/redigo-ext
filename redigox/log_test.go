@@ -89,7 +89,7 @@ func TestClusterDiscardsConnectionOnModeError(t *testing.T) {
 	require.Nil(t, conn)
 	require.Zero(t, p.ActiveCount())
 
-	bound := &ClusterConn{rc: p.Get().Raw(), readOnly: true}
+	bound := &ClusterConn{rc: p.GetQuery().Raw(), readOnly: true}
 	require.ErrorIs(t, bound.Close(), modeErr)
 	require.Zero(t, p.ActiveCount())
 }

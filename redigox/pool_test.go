@@ -168,7 +168,7 @@ func TestPoolPipeline(t *testing.T) {
 	pool := &redigox.Pool{MaxIdle: 1, MaxActive: 1, Dial: d.dial}
 	t.Cleanup(func() { require.NoError(t, pool.Close()) })
 	conn := pool.Get()
-	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	t.Cleanup(conn.Close)
 
 	require.NoError(t, conn.Send("ECHO", "42"))
 	require.NoError(t, conn.Send("ECHO"))
@@ -199,7 +199,7 @@ func TestPoolPipeline(t *testing.T) {
 
 	require.NoError(t, conn.Send("ECHO", "unread"))
 	require.NoError(t, conn.Flush())
-	require.NoError(t, conn.Close())
+	conn.Close()
 	d.check("after returning connection with unread reply", pool, 1, 1, 0)
 
 	reply, err := pool.Do("ECHO", "next")
@@ -218,7 +218,7 @@ func TestPoolGetQueryConn(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, pool.Close()) })
 
 	conn := pool.Get()
-	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	t.Cleanup(conn.Close)
 	require.NoError(t, conn.Err())
 	result := conn.Cmd("ECHO", "borrowed")
 	require.Equal(t, []string{"ECHO"}, d.commands)
@@ -235,7 +235,7 @@ func TestPoolGetQueryConn(t *testing.T) {
 	require.ErrorIs(t, exhausted.Flush(), redigox.ErrPoolExhausted)
 	_, _, err = exhausted.Receive().Get[string]()
 	require.ErrorIs(t, err, redigox.ErrPoolExhausted)
-	require.NoError(t, conn.Close())
+	conn.Close()
 	require.Error(t, conn.Err())
 
 	value, present, err = result.Get[string]()
@@ -246,14 +246,14 @@ func TestPoolGetQueryConn(t *testing.T) {
 
 	next, err := pool.GetContext(context.Background())
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, next.Close()) })
+	t.Cleanup(next.Close)
 	require.NoError(t, next.Send("PING"))
 	require.NoError(t, next.Flush())
 	pong, present, err := next.Receive().Get[string]()
 	require.NoError(t, err)
 	require.True(t, present)
 	require.Equal(t, "PONG", pong)
-	require.NoError(t, next.Close())
+	next.Close()
 	d.check("after returning both query connections", pool, 1, 1, 0)
 }
 
@@ -559,9 +559,7 @@ func TestPoolBorrowCheck(t *testing.T) {
 			func() {
 				c, err := p.GetContext(ctx)
 				require.NoError(t, err)
-				defer func() {
-					require.NoError(t, c.Close())
-				}()
+				defer c.Close()
 				_, err = redigox.DoContext(c.Raw(), ctx, "PING")
 				require.NoError(t, err)
 			}()

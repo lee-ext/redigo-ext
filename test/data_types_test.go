@@ -36,7 +36,7 @@ func TestDataTypes(t *testing.T) {
 			t.Run(strconv.Itoa(i), func(t *testing.T) {
 				t.Parallel()
 				conn := pool.Get()
-				t.Cleanup(func() { require.NoError(t, conn.Close()) })
+				t.Cleanup(conn.Close)
 				value, present, err := conn.Cmd("ECHO", i).Get[int64]()
 				require.NoError(t, err)
 				require.True(t, present)
@@ -49,7 +49,7 @@ func TestDataTypes(t *testing.T) {
 	require.Equal(t, stats.IdleCount, stats.ActiveCount)
 
 	conn := pool.Get()
-	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	t.Cleanup(conn.Close)
 	raw := conn.Raw()
 
 	prefix := "redigo:test:" + rand.Text() + ":"

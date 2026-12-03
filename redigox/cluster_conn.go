@@ -310,13 +310,26 @@ func (c *ClusterConn) Close() error {
 	return err
 }
 
-func (c *ClusterConn) closeLocked() (err error) {
-	if c.rc != nil {
-		// this may be a pooled connection, so make sure the readOnly flag is reset
-		if c.readOnly {
-			_, _ = c.rc.Do("READWRITE")
-		}
-		err = c.rc.Close()
+func (c *ClusterConn) closeLocked() error {
+	if c.rc == nil {
+		return nil
 	}
-	return err
+	if c.readOnly {
+		if _, err := c.rc.Do("READWRITE"); err != nil {
+			return errors.Join(err, discardConn(c.rc))
+		}
+	}
+	return c.rc.Close()
+}
+
+func discardConn(conn Conn) error {
+	if active, ok := conn.(*activeConn); ok {
+		pc := active.pc
+		if pc == nil {
+			return nil
+		}
+		active.pc = nil
+		return active.p.put(pc, true)
+	}
+	return conn.Close()
 }

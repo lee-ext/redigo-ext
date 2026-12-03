@@ -22,11 +22,12 @@ func (q QueryConn) Raw() Conn {
 
 // Close closes or returns the underlying connection. A pooled connection
 // may flush buffered commands and drain their replies before it is returned.
-func (q QueryConn) Close() error {
+// Errors are reported through the handler configured by SetErrorHandler.
+func (q QueryConn) Close() {
 	if q.c == nil {
-		return nil
+		return
 	}
-	return q.c.Close()
+	reportError(q.c.Close())
 }
 
 // Err reports why the underlying connection is unusable, or nil if it is healthy.
@@ -42,13 +43,13 @@ var errNoConn = errors.New("redigox: query has no connection")
 // Result holds a reply or error from Cmd, OnceCmd, or Receive.
 type Result struct {
 	value any
-	isErr bool
+	isOk  bool
 }
 
 // Cmd executes the command and returns its reply for typed queries.
 func (q QueryConn) Cmd(command string, args ...any) Result {
 	if q.c == nil {
-		return Result{value: errNoConn, isErr: true}
+		return Result{value: errNoConn}
 	}
 	return receivedResult(q.c.Do(command, args...))
 }
@@ -56,7 +57,7 @@ func (q QueryConn) Cmd(command string, args ...any) Result {
 // OnceCmd executes one command and closes the connection before returning.
 // For a pooled connection, Close returns it to the pool when reusable.
 func (q QueryConn) OnceCmd(command string, args ...any) Result {
-	defer func() { _ = q.Close() }()
+	defer q.Close()
 	return q.Cmd(command, args...)
 }
 
@@ -79,29 +80,26 @@ func (q QueryConn) Flush() error {
 // Receive reads the next reply and returns it for typed decoding.
 func (q QueryConn) Receive() Result {
 	if q.c == nil {
-		return Result{value: errNoConn, isErr: true}
+		return Result{value: errNoConn}
 	}
 	return receivedResult(q.c.Receive())
 }
 
 func receivedResult(reply any, err error) Result {
 	if err != nil {
-		return Result{value: err, isErr: true}
+		return Result{value: err}
 	}
-	if reply == nil {
-		return Result{value: ErrNil, isErr: true}
-	}
-	return Result{value: reply}
+	return Result{value: reply, isOk: true}
 }
 
 func (r Result) reply() (any, error) {
-	if r.isErr {
-		return nil, r.value.(error)
+	if r.isOk {
+		return r.value, nil
 	}
 	if r.value == nil {
 		return nil, errNoConn
 	}
-	return r.value, nil
+	return nil, r.value.(error)
 }
 
 // arrayReply distinguishes a null reply from an empty array.

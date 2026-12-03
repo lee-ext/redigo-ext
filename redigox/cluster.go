@@ -8,7 +8,6 @@ import (
 	"net"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 )
@@ -94,7 +93,7 @@ func DialCluster(startupNodes []string, options ...DialOption) (*Cluster, error)
 		},
 	}
 	if err := cluster.Refresh(); err != nil {
-		_ = cluster.Close()
+		reportError(cluster.Close())
 		return nil, err
 	}
 	return cluster, nil
@@ -109,7 +108,7 @@ func (c *Cluster) Do(command string, args ...any) (any, error) {
 		maxAttempts:   4,
 		tryAgainDelay: 25 * time.Millisecond,
 	}
-	defer func() { _ = conn.Close() }()
+	defer func() { reportError(conn.Close()) }()
 	return conn.Do(command, args...)
 }
 
@@ -130,10 +129,10 @@ func (c *Cluster) Refresh() error {
 		return err
 	}
 
-	return c.refresh(false)
+	return c.refresh()
 }
 
-func (c *Cluster) refresh(bg bool) error {
+func (c *Cluster) refresh() error {
 	var failures []error
 	for _, addr := range c.refreshNodes() {
 		m, err := c.getClusterSlots(addr)
@@ -173,7 +172,7 @@ func (c *Cluster) refresh(bg bool) error {
 		c.mu.Unlock()
 
 		for _, pool := range unused {
-			_ = pool.Close()
+			reportError(pool.Close())
 		}
 		if c.LayoutRefresh != nil {
 			c.LayoutRefresh(old, mapping)
@@ -187,13 +186,15 @@ func (c *Cluster) refresh(bg bool) error {
 	c.refreshing = false
 	c.mu.Unlock()
 
-	err := errors.Join(append([]error{errors.New("redigox: cluster all nodes failed")}, failures...)...)
-	if bg && c.BgError != nil {
-		// in bg mode, this is already called in a distinct goroutine, so do not
-		// call BgError in a distinct one.
-		c.BgError(ClusterRefresh, err)
+	return errors.Join(append([]error{errors.New("redigox: cluster all nodes failed")}, failures...)...)
+}
+
+func (c *Cluster) reportBackgroundError(source BgErrorSrc, err error) {
+	if err != nil && c.BgError != nil {
+		c.BgError(source, err)
+		return
 	}
-	return err
+	reportError(err)
 }
 
 func (c *Cluster) refreshNodes() []string {
@@ -247,7 +248,7 @@ func (c *Cluster) needsRefresh(re *RedirError) {
 		// mapping, so a new refresh goroutine will only be started if none is
 		// running.
 		c.refreshing = true
-		go c.refresh(true) //nolint:errcheck
+		go func() { c.reportBackgroundError(ClusterRefresh, c.refresh()) }()
 	}
 }
 
@@ -261,7 +262,7 @@ func (c *Cluster) getClusterSlots(addr string) ([]slotMapping, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = conn.Close() }()
+	defer func() { reportError(conn.Close()) }()
 
 	reply, err := conn.Do("CLUSTER", "SLOTS")
 	if err != nil {
@@ -275,7 +276,7 @@ func (c *Cluster) getClusterSlots(addr string) ([]slotMapping, error) {
 	if len(vals) == 0 {
 		return nil, errors.New("redigox: cluster returned no slots")
 	}
-	host, _, _ := net.SplitHostPort(addr)
+	host, _, hostErr := net.SplitHostPort(addr)
 	m := make([]slotMapping, 0, len(vals))
 	for _, rawRange := range vals {
 		slotRange, err := Values(rawRange)
@@ -308,6 +309,9 @@ func (c *Cluster) getClusterSlots(addr string) ([]slotMapping, error) {
 				return nil, fmt.Errorf("redigox: cluster invalid node port %d", port)
 			}
 			if nodeHost == "" {
+				if hostErr != nil {
+					return nil, hostErr
+				}
 				nodeHost = host
 			}
 			sm.nodes = append(sm.nodes, net.JoinHostPort(nodeHost, strconv.Itoa(port)))
@@ -344,7 +348,7 @@ func (c *Cluster) getConnForAddr(addr string, forceDial bool) (Conn, error) {
 	c.mu.Lock()
 	if err := c.err; err != nil {
 		c.mu.Unlock()
-		_ = pool.Close()
+		reportError(pool.Close())
 		return nil, err
 	}
 	if p = c.pools[addr]; p == nil {
@@ -356,7 +360,7 @@ func (c *Cluster) getConnForAddr(addr string, forceDial bool) (Conn, error) {
 	}
 	c.mu.Unlock()
 	if p != pool {
-		_ = pool.Close()
+		reportError(pool.Close())
 	}
 	return c.getFromPool(p)
 }
@@ -373,7 +377,7 @@ func (c *Cluster) getFromPool(p *Pool) (Conn, error) {
 		return nil, err
 	}
 	if err := conn.Err(); err != nil {
-		_ = conn.Close()
+		reportError(conn.Close())
 		return nil, err
 	}
 	return conn, nil
@@ -402,34 +406,35 @@ func (c *Cluster) getConnForSlot(slot int, forceDial, readOnly bool) (Conn, stri
 	} else {
 		readOnly = false
 	}
-	conn, err := c.getConnForAddr(addr, forceDial)
-	if err == nil && readOnly {
-		_, _ = conn.Do("READONLY")
-	}
+	conn, err := c.getNodeConn(addr, forceDial, readOnly)
 	return conn, addr, err
+}
+
+func (c *Cluster) getNodeConn(addr string, forceDial, readOnly bool) (Conn, error) {
+	conn, err := c.getConnForAddr(addr, forceDial)
+	if err != nil || !readOnly {
+		return conn, err
+	}
+	if _, err := conn.Do("READONLY"); err != nil {
+		reportError(discardConn(conn))
+		return nil, err
+	}
+	return conn, nil
 }
 
 func (c *Cluster) getRandomConn(forceDial, readOnly bool) (Conn, string, error) {
 	addrs, _ := c.getNodeAddrs(readOnly)
 
-	var errMsgs []string //nolint:prealloc
+	failures := []error{errors.New("redigox: cluster failed to get a connection")}
 	for _, ix := range rand.Perm(len(addrs)) {
 		addr := addrs[ix]
-		conn, err := c.getConnForAddr(addr, forceDial)
+		conn, err := c.getNodeConn(addr, forceDial, readOnly)
 		if err == nil {
-			if readOnly {
-				_, _ = conn.Do("READONLY")
-			}
 			return conn, addr, nil
 		}
-		errMsgs = append(errMsgs, err.Error())
+		failures = append(failures, err)
 	}
-	msg := "redigox: cluster failed to get a connection"
-	if len(errMsgs) > 0 {
-		msg += "\n"
-		msg += strings.Join(errMsgs, "\n")
-	}
-	return nil, "", errors.New(msg)
+	return nil, "", errors.Join(failures...)
 }
 
 func (c *Cluster) getConn(preferredSlot int, forceDial, readOnly bool) (conn Conn, addr string, err error) {
@@ -440,7 +445,11 @@ func (c *Cluster) getConn(preferredSlot int, forceDial, readOnly bool) (conn Con
 		}
 	}
 	if preferredSlot < 0 || err != nil {
+		slotErr := err
 		conn, addr, err = c.getRandomConn(forceDial, readOnly)
+		if err != nil && slotErr != nil && slotErr != errNoNodeForSlot {
+			err = errors.Join(slotErr, err)
+		}
 	}
 	return conn, addr, err
 }
@@ -537,7 +546,7 @@ func (c *Cluster) EachNode(replicas bool, fn func(addr string, conn Conn) error)
 			err: err,
 		}
 		err = func() error {
-			defer func() { _ = cconn.Close() }()
+			defer func() { reportError(cconn.Close()) }()
 			return fn(addr, cconn)
 		}()
 		if err != nil {
@@ -562,7 +571,7 @@ func (c *Cluster) Close() error {
 
 	// Once closed, pools stays available for Stats and is no longer modified.
 	for _, pool := range pools {
-		_ = pool.Close()
+		reportError(pool.Close())
 	}
 	return nil
 }

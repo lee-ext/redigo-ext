@@ -79,8 +79,8 @@ func (rc *retryConn) redirect(redirect *RedirError, asking bool) error {
 	c.rc, c.boundAddr = nil, ""
 	c.mu.Unlock()
 
-	if closeErr != nil && cluster.BgError != nil {
-		go cluster.BgError(RetryCloseConn, closeErr)
+	if closeErr != nil {
+		go cluster.reportBackgroundError(RetryCloseConn, closeErr)
 	}
 	if readOnly {
 		cluster.mu.RLock()
@@ -104,7 +104,7 @@ func (rc *retryConn) redirect(redirect *RedirError, asking bool) error {
 	if c.err != nil {
 		err := c.err
 		c.mu.Unlock()
-		_ = conn.Close()
+		reportError(conn.Close())
 		return err
 	}
 	c.rc, c.boundAddr, c.readOnly = conn, addr, readOnly

@@ -181,13 +181,14 @@ type Pool struct {
 // The pool keeps up to two idle connections and expires them after one minute.
 func DialPool(network, address string, options ...DialOption) (*Pool, error) {
 	pool := newDialPool(network, address, options...)
-	conn, err := pool.GetContext(context.Background())
+	conn, err := pool.getContext(context.Background())
 	if err != nil {
-		_ = pool.Close()
+		reportError(pool.Close())
 		return nil, err
 	}
 	if err := conn.Close(); err != nil {
-		_ = pool.Close()
+		reportError(err)
+		reportError(pool.Close())
 		return nil, err
 	}
 	return pool, nil
@@ -211,7 +212,7 @@ func (p *Pool) Do(command string, args ...any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = conn.Close() }()
+	defer func() { reportError(conn.Close()) }()
 	return conn.Do(command, args...)
 }
 
@@ -224,7 +225,9 @@ func (p *Pool) WithConn(fn func(Conn) error) (err error) {
 		return err
 	}
 	defer func() {
-		if closeErr := conn.Close(); err == nil {
+		closeErr := conn.Close()
+		reportError(closeErr)
+		if err == nil {
 			err = closeErr
 		}
 	}()
@@ -282,7 +285,7 @@ func (p *Pool) getContext(ctx context.Context) (Conn, error) {
 			pc := p.idle.back
 			p.idle.popBack()
 			p.mu.Unlock()
-			pc.c.Close()
+			reportError(pc.c.Close())
 			p.mu.Lock()
 			p.active--
 		}
@@ -298,7 +301,7 @@ func (p *Pool) getContext(ctx context.Context) (Conn, error) {
 			(p.MaxConnLifetime == 0 || nowFunc().Sub(pc.created) < p.MaxConnLifetime) {
 			return &activeConn{p: p, pc: pc}, nil
 		}
-		pc.c.Close()
+		reportError(pc.c.Close())
 		p.mu.Lock()
 		p.active--
 	}
@@ -379,7 +382,7 @@ func (p *Pool) IdleCount() int {
 	return idle
 }
 
-// Close releases the resources used by the pool.
+// Close releases the pool's resources and reports any socket close errors.
 func (p *Pool) Close() error {
 	p.mu.Lock()
 	if p.closed {
@@ -396,7 +399,7 @@ func (p *Pool) Close() error {
 	}
 	p.mu.Unlock()
 	for ; pc != nil; pc = pc.next {
-		pc.c.Close()
+		reportError(pc.c.Close())
 	}
 	return nil
 }
@@ -467,6 +470,7 @@ func (p *Pool) dial(ctx context.Context) (Conn, error) {
 }
 
 func (p *Pool) put(pc *poolConn, forceClose bool) error {
+	var err error
 	p.mu.Lock()
 	if !p.closed && !forceClose {
 		pc.t = nowFunc()
@@ -481,7 +485,7 @@ func (p *Pool) put(pc *poolConn, forceClose bool) error {
 
 	if pc != nil {
 		p.mu.Unlock()
-		pc.c.Close()
+		err = pc.c.Close()
 		p.mu.Lock()
 		p.active--
 	}
@@ -490,7 +494,7 @@ func (p *Pool) put(pc *poolConn, forceClose bool) error {
 		p.ch <- struct{}{}
 	}
 	p.mu.Unlock()
-	return nil
+	return err
 }
 
 type activeConn struct {
@@ -516,46 +520,60 @@ func initSentinel() {
 	}
 }
 
-func (ac *activeConn) firstError(errs ...error) error {
-	for _, err := range errs[:len(errs)-1] {
-		if err != nil {
-			return err
-		}
-	}
-	return errs[len(errs)-1]
-}
-
-func (ac *activeConn) Close() (err error) {
+func (ac *activeConn) Close() error {
 	pc := ac.pc
 	if pc == nil {
 		return nil
 	}
 	ac.pc = nil
 
+	err := ac.reset(pc.c)
+	closeErr := ac.p.put(pc, err != nil || ac.state != 0 || pc.c.Err() != nil)
+	if err == nil {
+		return closeErr
+	}
+	if closeErr == nil || errors.Is(err, closeErr) {
+		return err
+	}
+	return errors.Join(err, closeErr)
+}
+
+func (ac *activeConn) reset(conn Conn) error {
+	if err := conn.Err(); err != nil {
+		return err
+	}
+	var resetCommand string
 	if ac.state&connectionMultiState != 0 {
-		err = pc.c.Send("DISCARD")
+		resetCommand = "DISCARD"
 		ac.state &^= (connectionMultiState | connectionWatchState)
 	} else if ac.state&connectionWatchState != 0 {
-		err = pc.c.Send("UNWATCH")
+		resetCommand = "UNWATCH"
 		ac.state &^= connectionWatchState
 	}
+	if resetCommand != "" {
+		if err := conn.Send(resetCommand); err != nil {
+			return err
+		}
+	}
 	if ac.state&connectionSubscribeState != 0 {
-		err = ac.firstError(err,
-			pc.c.Send("UNSUBSCRIBE"),
-			pc.c.Send("PUNSUBSCRIBE"),
-		)
+		for _, command := range []string{"UNSUBSCRIBE", "PUNSUBSCRIBE"} {
+			if err := conn.Send(command); err != nil {
+				return err
+			}
+		}
 		// To detect the end of the message stream, ask the server to echo
 		// a sentinel value and read until we see that value.
 		sentinelOnce.Do(initSentinel)
-		err = ac.firstError(err,
-			pc.c.Send("ECHO", sentinel),
-			pc.c.Flush(),
-		)
+		if err := conn.Send("ECHO", sentinel); err != nil {
+			return err
+		}
+		if err := conn.Flush(); err != nil {
+			return err
+		}
 		for {
-			p, err2 := pc.c.Receive()
-			if err2 != nil {
-				err = ac.firstError(err, err2)
-				break
+			p, err := conn.Receive()
+			if err != nil {
+				return err
 			}
 			if p, ok := p.([]byte); ok && bytes.Equal(p, sentinel) {
 				ac.state &^= connectionSubscribeState
@@ -563,12 +581,17 @@ func (ac *activeConn) Close() (err error) {
 			}
 		}
 	}
-	_, err2 := pc.c.Do("")
-	return ac.firstError(
-		err,
-		err2,
-		ac.p.put(pc, ac.state != 0 || pc.c.Err() != nil),
-	)
+	// The reset command follows any pending replies left by the borrower.
+	reply, err := conn.Do("")
+	if err != nil {
+		return err
+	}
+	if replies, ok := reply.([]any); resetCommand != "" && ok && len(replies) > 0 {
+		if resetErr, ok := replies[len(replies)-1].(Error); ok {
+			return resetErr
+		}
+	}
+	return nil
 }
 
 func (ac *activeConn) Err() error {

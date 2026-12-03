@@ -75,7 +75,7 @@ func testClusterQueries(t *testing.T, ports []string) {
 
 	t.Run("typed query", func(t *testing.T) {
 		conn := cluster.Get()
-		t.Cleanup(func() { require.NoError(t, conn.Close()) })
+		t.Cleanup(conn.Close)
 		number, present, err := conn.Cmd("GET", []byte(second)).Get[int64]()
 		require.NoError(t, err)
 		require.True(t, present)
@@ -84,7 +84,7 @@ func testClusterQueries(t *testing.T, ports []string) {
 
 	t.Run("pipeline", func(t *testing.T) {
 		conn := cluster.Get()
-		t.Cleanup(func() { require.NoError(t, conn.Close()) })
+		t.Cleanup(conn.Close)
 		require.NoError(t, conn.Raw().(*ClusterConn).Bind(first))
 		value, present, err := conn.Cmd("GET", first).Get[string]()
 		require.NoError(t, err)

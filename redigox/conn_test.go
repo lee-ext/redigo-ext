@@ -59,10 +59,13 @@ func dialTestConn(r string, w io.Writer) redigox.DialOption {
 }
 
 func TestResultReplies(t *testing.T) {
+	_, _, err := (redigox.Result{}).Get[string]()
+	require.ErrorContains(t, err, "query has no connection")
+
 	raw, err := redigox.Dial("tcp", "", dialTestConn("+OK\r\n$-1\r\n-ERR invalid command\r\n", io.Discard))
 	require.NoError(t, err)
 	conn := redigox.WrapConn(raw)
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(conn.Close)
 
 	value, present, err := conn.Cmd("SET", "key", "value").Get[string]()
 	require.NoError(t, err)

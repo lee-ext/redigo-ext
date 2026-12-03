@@ -250,7 +250,7 @@ func DialContext(ctx context.Context, network, address string, options ...DialOp
 		if tlsConfig.ServerName == "" {
 			host, _, err := net.SplitHostPort(address)
 			if err != nil {
-				netConn.Close()
+				reportError(netConn.Close())
 				return nil, err
 			}
 			tlsConfig.ServerName = host
@@ -269,7 +269,7 @@ func DialContext(ctx context.Context, network, address string, options ...DialOp
 		}()
 		if err := <-errc; err != nil {
 			// Timeout or Handshake error.
-			netConn.Close() // nolint: errcheck
+			reportError(netConn.Close())
 			return nil, err
 		}
 
@@ -291,26 +291,32 @@ func DialContext(ctx context.Context, network, address string, options ...DialOp
 		}
 		authArgs = append(authArgs, do.password)
 		if _, err := c.DoContext(ctx, "AUTH", authArgs...); err != nil {
-			netConn.Close()
+			c.abortDial()
 			return nil, err
 		}
 	}
 
 	if do.clientName != "" {
 		if _, err := c.DoContext(ctx, "CLIENT", "SETNAME", do.clientName); err != nil {
-			netConn.Close()
+			c.abortDial()
 			return nil, err
 		}
 	}
 
 	if do.db != 0 {
 		if _, err := c.DoContext(ctx, "SELECT", do.db); err != nil {
-			netConn.Close()
+			c.abortDial()
 			return nil, err
 		}
 	}
 
 	return c, nil
+}
+
+func (c *conn) abortDial() {
+	if c.Err() == nil {
+		reportError(c.Close())
+	}
 }
 
 var pathDBRegexp = regexp.MustCompile(`/(\d*)\z`)
@@ -412,14 +418,16 @@ func (c *conn) Close() error {
 }
 
 func (c *conn) fatal(err error) error {
+	var closeErr error
 	c.mu.Lock()
 	if c.err == nil {
 		c.err = err
 		// Close connection to force errors on subsequent calls and to unblock
 		// other reader or writer.
-		c.conn.Close()
+		closeErr = c.conn.Close()
 	}
 	c.mu.Unlock()
+	reportError(closeErr)
 	return err
 }
 

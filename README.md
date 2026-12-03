@@ -42,6 +42,8 @@ func main() {
 
 Share the pool across goroutines and borrow a `QueryConn` with `pool.Get()` for each operation. For a single typed command, `pool.Get().OnceCmd("GET", key).Get[string]()` returns the connection automatically. Close it yourself when you use the same connection for multiple commands. `pool.Do` borrows and returns a connection for one raw command.
 
+Cleanup errors are written to standard error by default. Use `redigox.SetErrorHandler(func(err error) { log.Print(err) })` to route them to your own logger, or pass `nil` to disable reporting.
+
 `Get[T]` returns a value and a presence flag. Use `GetSlice[T]` for lists of values with per-item presence flags, `GetMap[K, V]` for alternating key-value replies such as `HGETALL`, and the tuple methods for replies with fields of different types.
 
 ## Pipelines

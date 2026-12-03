@@ -27,14 +27,22 @@ func WrapConn(conn Conn) QueryConn {
 
 // Command is a Redis command bound to a connection.
 type Command struct {
-	conn Conn
+	conn commandExecutor
 	name string
 	args []any
 }
 
+type commandExecutor interface {
+	Do(string, ...any) (any, error)
+}
+
 // Cmd prepares a command. Each query on the command executes it once.
 func (c QueryConn) Cmd(command string, args ...any) Command {
-	return Command{conn: c.Conn, name: command, args: slices.Clone(args)}
+	return newCommand(c.Conn, command, args)
+}
+
+func newCommand(conn commandExecutor, command string, args []any) Command {
+	return Command{conn: conn, name: command, args: slices.Clone(args)}
 }
 
 func (c Command) do() (any, error) {

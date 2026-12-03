@@ -1,4 +1,4 @@
-package redisc
+package redigox
 
 import (
 	"io"
@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/redigox"
-	"github.com/gomodule/redigo/redisc/redistest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -34,16 +32,16 @@ func testConnReadOnlyWithReplicas(t *testing.T, ports []string) {
 		testWithReplicaClusterRefresh(t, c, ports)
 
 		// at this point the cluster has refreshed its mapping
-		testReadWriteFromReplica(t, c, ports[redistest.NumClusterNodes:])
+		testReadWriteFromReplica(t, c, ports[NumClusterNodes:])
 
-		testReadOnlyWithRandomConn(t, c, ports[redistest.NumClusterNodes:])
+		testReadOnlyWithRandomConn(t, c, ports[NumClusterNodes:])
 
-		testRetryReadOnlyConn(t, c, ports[:redistest.NumClusterNodes], ports[redistest.NumClusterNodes:])
+		testRetryReadOnlyConn(t, c, ports[:NumClusterNodes], ports[NumClusterNodes:])
 	})
 }
 
 func testRetryReadOnlyConn(t *testing.T, c *Cluster, masters []string, replicas []string) {
-	conn := c.Get().(*Conn)
+	conn := c.Get().(*ClusterConn)
 	defer func() { _ = conn.Close() }()
 
 	assert.NoError(t, conn.ReadOnly(), "ReadOnly")
@@ -71,7 +69,7 @@ func testRetryReadOnlyConn(t *testing.T, c *Cluster, masters []string, replicas 
 }
 
 // assert that conn is bound to one of the specified ports.
-func assertBoundTo(t *testing.T, conn *Conn, ports []string) string {
+func assertBoundTo(t *testing.T, conn *ClusterConn, ports []string) string {
 	conn.mu.Lock()
 	addr := conn.boundAddr
 	conn.mu.Unlock()
@@ -88,7 +86,7 @@ func assertBoundTo(t *testing.T, conn *Conn, ports []string) string {
 }
 
 func testReadOnlyWithRandomConn(t *testing.T, c *Cluster, replicas []string) {
-	conn := c.Get().(*Conn)
+	conn := c.Get().(*ClusterConn)
 	defer func() { _ = conn.Close() }()
 
 	assert.NoError(t, conn.ReadOnly(), "ReadOnly")
@@ -105,7 +103,7 @@ func testReadWriteFromReplica(t *testing.T, c *Cluster, replicas []string) {
 	_, err := conn1.Do("SET", "k1", "a")
 	assert.NoError(t, err, "SET on master")
 
-	conn2 := c.Get().(*Conn)
+	conn2 := c.Get().(*ClusterConn)
 	defer func() { _ = conn2.Close() }()
 	_ = conn2.ReadOnly()
 
@@ -117,7 +115,7 @@ func testReadWriteFromReplica(t *testing.T, c *Cluster, replicas []string) {
 		var reply any
 		reply, err = conn2.Do("GET", "k1")
 		if err == nil {
-			got, err = redigox.String(reply)
+			got, err = String(reply)
 			if err == nil && got == "a" {
 				break
 			}
@@ -152,7 +150,7 @@ func testWithReplicaBindEmptySlot(t *testing.T, c *Cluster) {
 
 	// key "a" is not in node at [0], so will generate a refresh and connect
 	// to a random node (to node at [0]).
-	assert.NoError(t, conn.(*Conn).Bind("a"), "Bind to missing slot")
+	assert.NoError(t, conn.(*ClusterConn).Bind("a"), "Bind to missing slot")
 	if _, err := conn.Do("GET", "a"); assert.Error(t, err, "GET") {
 		assert.Contains(t, err.Error(), "MOVED", "MOVED error")
 	}
@@ -169,7 +167,7 @@ func testWithReplicaBindEmptySlot(t *testing.T, c *Cluster) {
 func testWithReplicaBindRandomWithoutNode(t *testing.T, c *Cluster) {
 	conn := c.Get()
 	defer func() { _ = conn.Close() }()
-	if err := conn.(*Conn).Bind(); assert.Error(t, err, "Bind fails") {
+	if err := conn.(*ClusterConn).Bind(); assert.Error(t, err, "Bind fails") {
 		assert.Contains(t, err.Error(), "failed to get a connection", "expected message")
 	}
 }
@@ -207,7 +205,7 @@ func testConnReadOnlyNoReplica(t *testing.T, ports []string) {
 
 	conn := c.Get()
 	defer func() { _ = conn.Close() }()
-	cc := conn.(*Conn)
+	cc := conn.(*ClusterConn)
 	assert.NoError(t, cc.ReadOnly(), "ReadOnly")
 
 	// both get and set work, because the connection is on a master
@@ -215,14 +213,14 @@ func testConnReadOnlyNoReplica(t *testing.T, ports []string) {
 	assert.NoError(t, err, "SET")
 	reply, err := cc.Do("GET", "b")
 	require.NoError(t, err, "GET")
-	v, err := redigox.Int64(reply)
+	v, err := Int64(reply)
 	if assert.NoError(t, err, "GET") {
 		assert.Equal(t, int64(1), v, "expected result")
 	}
 
 	conn2 := c.Get()
 	defer func() { _ = conn2.Close() }()
-	cc2 := conn2.(*Conn)
+	cc2 := conn2.(*ClusterConn)
 	assert.NoError(t, cc2.Bind(), "Bind")
 	assert.Error(t, cc2.ReadOnly(), "ReadOnly after Bind")
 }
@@ -230,12 +228,12 @@ func testConnReadOnlyNoReplica(t *testing.T, ports []string) {
 func testConnBind(t *testing.T, ports []string) {
 	c := &Cluster{
 		StartupNodes: ports,
-		DialOptions:  []redigox.DialOption{redigox.DialConnectTimeout(2 * time.Second)},
+		DialOptions:  []DialOption{DialConnectTimeout(2 * time.Second)},
 	}
 	defer func() { _ = c.Close() }()
 	require.NoError(t, c.Refresh(), "Refresh")
 
-	conn := c.Get().(*Conn)
+	conn := c.Get().(*ClusterConn)
 	defer func() { _ = conn.Close() }()
 
 	if err := conn.Bind("A", "B"); assert.Error(t, err, "Bind with different keys") {
@@ -246,7 +244,7 @@ func testConnBind(t *testing.T, ports []string) {
 		assert.Contains(t, err.Error(), "connection already bound", "expected message")
 	}
 
-	conn2 := c.Get().(*Conn)
+	conn2 := c.Get().(*ClusterConn)
 	defer func() { _ = conn2.Close() }()
 
 	assert.NoError(t, conn2.Bind(), "Bind without key")
@@ -255,14 +253,14 @@ func testConnBind(t *testing.T, ports []string) {
 func testConnBlankDo(t *testing.T, ports []string) {
 	c := &Cluster{
 		StartupNodes: ports,
-		DialOptions:  []redigox.DialOption{redigox.DialConnectTimeout(2 * time.Second)},
+		DialOptions:  []DialOption{DialConnectTimeout(2 * time.Second)},
 	}
 	defer func() { _ = c.Close() }()
 	require.NoError(t, c.Refresh(), "Refresh")
 
 	conn := c.Get()
 	defer func() { _ = conn.Close() }()
-	cconn := conn.(*Conn)
+	cconn := conn.(*ClusterConn)
 
 	_, err := conn.Do("")
 	assert.NoError(t, err)
@@ -276,9 +274,9 @@ func testConnBlankDo(t *testing.T, ports []string) {
 func testConnWithTimeout(t *testing.T, ports []string) {
 	c := &Cluster{
 		StartupNodes: []string{ports[0]},
-		DialOptions: []redigox.DialOption{
-			redigox.DialConnectTimeout(2 * time.Second),
-			redigox.DialReadTimeout(time.Second),
+		DialOptions: []DialOption{
+			DialConnectTimeout(2 * time.Second),
+			DialReadTimeout(time.Second),
 		},
 	}
 	defer func() { _ = c.Close() }()
@@ -289,7 +287,7 @@ func testConnWithTimeout(t *testing.T, ports []string) {
 }
 
 func testConnDoWithTimeout(t *testing.T, c *Cluster) {
-	conn1 := c.Get().(*Conn)
+	conn1 := c.Get().(*ClusterConn)
 	defer func() { _ = conn1.Close() }()
 
 	// Do fails because the default timeout is 1s, but command blocks for 2s
@@ -301,7 +299,7 @@ func testConnDoWithTimeout(t *testing.T, c *Cluster) {
 		}
 	}
 
-	conn2 := c.Get().(*Conn)
+	conn2 := c.Get().(*ClusterConn)
 	defer func() { _ = conn2.Close() }()
 
 	// DoWithTimeout succeeds because overrides timeout with 3s.
@@ -311,7 +309,7 @@ func testConnDoWithTimeout(t *testing.T, c *Cluster) {
 }
 
 func testConnReceiveWithTimeout(t *testing.T, c *Cluster) {
-	conn1 := c.Get().(*Conn)
+	conn1 := c.Get().(*ClusterConn)
 	defer func() { _ = conn1.Close() }()
 
 	assert.NoError(t, conn1.Send("BLPOP", "x", 2), "Send")
@@ -326,7 +324,7 @@ func testConnReceiveWithTimeout(t *testing.T, c *Cluster) {
 		}
 	}
 
-	conn2 := c.Get().(*Conn)
+	conn2 := c.Get().(*ClusterConn)
 	defer func() { _ = conn2.Close() }()
 
 	// ReceiveWithTimeout succeeds with timeout of 3s vs Block command for 2s
@@ -348,44 +346,44 @@ func TestConnClose(t *testing.T) {
 
 	_, err := conn.Do("A")
 	if assert.Error(t, err, "Do after Close") {
-		assert.Contains(t, err.Error(), "redisc: closed", "expected message")
+		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
 	}
 	if assert.Error(t, conn.Err(), "Err after Close") {
-		assert.Contains(t, err.Error(), "redisc: closed", "expected message")
+		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
 	}
 	if assert.Error(t, conn.Close(), "Close after Close") {
-		assert.Contains(t, err.Error(), "redisc: closed", "expected message")
+		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
 	}
 	if assert.Error(t, conn.Flush(), "Flush after Close") {
-		assert.Contains(t, err.Error(), "redisc: closed", "expected message")
+		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
 	}
 	if assert.Error(t, conn.Send("A"), "Send after Close") {
-		assert.Contains(t, err.Error(), "redisc: closed", "expected message")
+		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
 	}
 	_, err = conn.Receive()
 	if assert.Error(t, err, "Receive after Close") {
-		assert.Contains(t, err.Error(), "redisc: closed", "expected message")
+		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
 	}
-	cc := conn.(*Conn)
+	cc := conn.(*ClusterConn)
 	if assert.Error(t, cc.Bind("A"), "Bind after Close") {
-		assert.Contains(t, err.Error(), "redisc: closed", "expected message")
+		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
 	}
 	if assert.Error(t, cc.ReadOnly(), "ReadOnly after Close") {
-		assert.Contains(t, err.Error(), "redisc: closed", "expected message")
+		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
 	}
 }
 
 func TestIsRedisError(t *testing.T) {
-	err := error(redigox.Error("CROSSSLOT some message"))
+	err := error(Error("CROSSSLOT some message"))
 	assert.True(t, IsCrossSlot(err), "CrossSlot")
 	assert.False(t, IsTryAgain(err), "CrossSlot")
-	err = redigox.Error("TRYAGAIN some message")
+	err = Error("TRYAGAIN some message")
 	assert.False(t, IsCrossSlot(err), "TryAgain")
 	assert.True(t, IsTryAgain(err), "TryAgain")
 	err = io.EOF
 	assert.False(t, IsCrossSlot(err), "EOF")
 	assert.False(t, IsTryAgain(err), "EOF")
-	err = redigox.Error("ERR some error")
+	err = Error("ERR some error")
 	assert.False(t, IsCrossSlot(err), "ERR")
 	assert.False(t, IsTryAgain(err), "ERR")
 }

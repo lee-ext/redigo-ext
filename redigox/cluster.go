@@ -1,15 +1,16 @@
-package redisc
+package redigox
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/rand/v2"
+	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/gomodule/redigo/redigox"
 )
 
 // HashSlots is the number of slots supported by redis cluster.
@@ -30,8 +31,8 @@ const (
 )
 
 // A Cluster manages a redis cluster. If the CreatePool field is not nil, a
-// redigox.Pool is used for each node in the cluster to get connections via Get.
-// If it is nil or if Dial is called, redigox.Dial is used to get the connection.
+// Pool is used for each node in the cluster to get connections via Get.
+// If it is nil or if Dial is called, Dial is used to get the connection.
 //
 // All fields must be set prior to using the Cluster value, and must not be
 // changed afterwards, as that could be a data race.
@@ -41,13 +42,13 @@ type Cluster struct {
 	StartupNodes []string
 
 	// DialOptions is the list of options to set on each new connection.
-	DialOptions []redigox.DialOption
+	DialOptions []DialOption
 
-	// CreatePool is the function to call to create a redigox.Pool for the
+	// CreatePool is the function to call to create a Pool for the
 	// specified TCP address, using the provided options as set in DialOptions.
-	// If this field is not nil, a redigox.Pool is created for each node in the
+	// If this field is not nil, a Pool is created for each node in the
 	// cluster and the pool is used to manage the connections returned by Get.
-	CreatePool func(address string, options ...redigox.DialOption) (*redigox.Pool, error)
+	CreatePool func(address string, options ...DialOption) (*Pool, error)
 
 	// PoolWaitTime is the time to wait when getting a connection from a pool
 	// configured with MaxActive > 0 and Wait set to true, and MaxActive
@@ -73,13 +74,52 @@ type Cluster struct {
 	// shared values that are not meant to be used concurrently.
 	LayoutRefresh func(old, new [HashSlots][]string)
 
-	mu         sync.RWMutex             // protects following fields
-	err        error                    // closed cluster error
-	pools      map[string]*redigox.Pool // created pools per node address
-	masters    map[string]bool          // set of known active master nodes addresses, kept up-to-date
-	replicas   map[string]bool          // set of known active replica nodes addresses, kept up-to-date
-	mapping    [HashSlots][]string      // hash slot number to master and replica(s) addresses, master is always at [0]
-	refreshing bool                     // indicates if there's a refresh in progress
+	mu         sync.RWMutex        // protects following fields
+	err        error               // closed cluster error
+	pools      map[string]*Pool    // created pools per node address
+	masters    map[string]bool     // set of known active master nodes addresses, kept up-to-date
+	replicas   map[string]bool     // set of known active replica nodes addresses, kept up-to-date
+	mapping    [HashSlots][]string // hash slot number to master and replica(s) addresses, master is always at [0]
+	refreshing bool                // indicates if there's a refresh in progress
+}
+
+// DialCluster discovers the cluster using the supplied startup nodes and
+// creates connection pools on demand. Close the returned client after use.
+func DialCluster(startupNodes []string, options ...DialOption) (*Cluster, error) {
+	cluster := &Cluster{
+		StartupNodes: slices.Clone(startupNodes),
+		DialOptions:  slices.Clone(options),
+		CreatePool: func(address string, options ...DialOption) (*Pool, error) {
+			return &Pool{
+				MaxIdle:     2,
+				IdleTimeout: time.Minute,
+				Dial:        func() (Conn, error) { return Dial("tcp", address, options...) },
+			}, nil
+		},
+	}
+	if err := cluster.Refresh(); err != nil {
+		_ = cluster.Close()
+		return nil, err
+	}
+	return cluster, nil
+}
+
+// Cmd prepares a cluster command for a typed query.
+func (c *Cluster) Cmd(command string, args ...any) Command {
+	return newCommand(c, command, args)
+}
+
+// Do executes one command and releases the borrowed connection. It follows
+// MOVED and ASK redirects and retries TRYAGAIN replies. Use Get for operations
+// that must share a connection, such as transactions and pipelines.
+func (c *Cluster) Do(command string, args ...any) (any, error) {
+	conn := &retryConn{
+		c:             c.newConn(false),
+		maxAttempts:   4,
+		tryAgainDelay: 25 * time.Millisecond,
+	}
+	defer func() { _ = conn.Close() }()
+	return conn.Do(command, args...)
 }
 
 // Refresh updates the cluster's internal mapping of hash slots to redis node.
@@ -103,76 +143,49 @@ func (c *Cluster) Refresh() error {
 }
 
 func (c *Cluster) refresh(bg bool) error {
-	var errMsgs []string
-	var oldm, newm [HashSlots][]string
-
-	// get master nodes first
-	addrs, _ := c.getNodeAddrs(false)
-	if len(addrs) == 0 {
-		// when master nodes cannot be obtained, try to get all replicas
-		if addrs, _ = c.getNodeAddrs(true); len(addrs) == 0 {
-			// when there is no node information, StartupNodes is always used to populate
-			addrs = c.StartupNodes
-		}
-	}
-
-	for _, addr := range addrs {
+	var failures []error
+	for _, addr := range c.refreshNodes() {
 		m, err := c.getClusterSlots(addr)
 		if err != nil {
-			errMsgs = append(errMsgs, err.Error())
+			failures = append(failures, err)
 			continue
 		}
 
-		// succeeded, save as mapping
-		c.mu.Lock()
-
-		oldm = c.mapping
-		// mark all current nodes as false
-		for k := range c.masters {
-			c.masters[k] = false
-		}
-		for k := range c.replicas {
-			c.replicas[k] = false
-		}
-
+		var mapping [HashSlots][]string
+		masters, replicas := make(map[string]bool), make(map[string]bool)
 		for _, sm := range m {
-			for i, node := range sm.nodes {
-				if node != "" {
-					target := c.masters
-					if i > 0 {
-						target = c.replicas
-					}
-					target[node] = true
-				}
+			masters[sm.nodes[0]] = true
+			for _, replica := range sm.nodes[1:] {
+				replicas[replica] = true
 			}
-			for ix := sm.start; ix <= sm.end; ix++ {
-				c.mapping[ix] = sm.nodes
+			for slot := sm.start; slot <= sm.end; slot++ {
+				mapping[slot] = sm.nodes
 			}
 		}
 
-		// remove all nodes that are gone from the cluster
-		for _, nodes := range []map[string]bool{c.masters, c.replicas} {
-			for k, ok := range nodes {
-				if !ok {
-					delete(nodes, k)
-
-					// close and remove all existing pools for removed nodes
-					if p := c.pools[k]; p != nil {
-						// Pool.Close always returns nil
-						_ = p.Close()
-						delete(c.pools, k)
-					}
-				}
-			}
-		}
-
-		// mark that no refresh is needed until another MOVED
+		c.mu.Lock()
 		c.refreshing = false
-		newm = c.mapping
+		if c.err != nil {
+			err := c.err
+			c.mu.Unlock()
+			return err
+		}
+		old := c.mapping
+		c.mapping, c.masters, c.replicas = mapping, masters, replicas
+		var unused []*Pool
+		for addr, pool := range c.pools {
+			if !masters[addr] && !replicas[addr] {
+				unused = append(unused, pool)
+				delete(c.pools, addr)
+			}
+		}
 		c.mu.Unlock()
 
+		for _, pool := range unused {
+			_ = pool.Close()
+		}
 		if c.LayoutRefresh != nil {
-			c.LayoutRefresh(oldm, newm)
+			c.LayoutRefresh(old, mapping)
 		}
 
 		return nil
@@ -183,9 +196,7 @@ func (c *Cluster) refresh(bg bool) error {
 	c.refreshing = false
 	c.mu.Unlock()
 
-	msg := "redisc: all nodes failed\n"
-	msg += strings.Join(errMsgs, "\n")
-	err := errors.New(msg)
+	err := errors.Join(append([]error{errors.New("redigox: cluster all nodes failed")}, failures...)...)
 	if bg && c.BgError != nil {
 		// in bg mode, this is already called in a distinct goroutine, so do not
 		// call BgError in a distinct one.
@@ -194,10 +205,37 @@ func (c *Cluster) refresh(bg bool) error {
 	return err
 }
 
+func (c *Cluster) refreshNodes() []string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	seen := make(map[string]bool)
+	var nodes []string
+	for _, group := range []map[string]bool{c.masters, c.replicas} {
+		for node := range group {
+			if !seen[node] {
+				seen[node] = true
+				nodes = append(nodes, node)
+			}
+		}
+	}
+	for _, node := range c.StartupNodes {
+		if !seen[node] {
+			seen[node] = true
+			nodes = append(nodes, node)
+		}
+	}
+	return nodes
+}
+
 // needsRefresh handles automatic update of the mapping, either because no node
 // was found for the slot, or because a MOVED error was received.
 func (c *Cluster) needsRefresh(re *RedirError) {
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		return
+	}
 	if re != nil {
 		// update the mapping only if the address has changed, so that if a
 		// READONLY replica read returns a MOVED to a master, it doesn't overwrite
@@ -210,7 +248,6 @@ func (c *Cluster) needsRefresh(re *RedirError) {
 			c.mapping[re.NewSlot] = []string{re.Addr}
 		} else {
 			// no refresh needed, the mapping already points to this address
-			c.mu.Unlock()
 			return
 		}
 	}
@@ -221,7 +258,6 @@ func (c *Cluster) needsRefresh(re *RedirError) {
 		c.refreshing = true
 		go c.refresh(true) //nolint:errcheck
 	}
-	c.mu.Unlock()
 }
 
 type slotMapping struct {
@@ -240,40 +276,50 @@ func (c *Cluster) getClusterSlots(addr string) ([]slotMapping, error) {
 	if err != nil {
 		return nil, err
 	}
-	vals, err := redigox.Values(reply)
+	vals, err := Values(reply)
 	if err != nil {
 		return nil, err
 	}
 
+	if len(vals) == 0 {
+		return nil, errors.New("redigox: cluster returned no slots")
+	}
+	host, _, _ := net.SplitHostPort(addr)
 	m := make([]slotMapping, 0, len(vals))
-	for len(vals) > 0 {
-		var slotRange []any
-		vals, err = redigox.Scan(vals, &slotRange)
+	for _, rawRange := range vals {
+		slotRange, err := Values(rawRange)
 		if err != nil {
 			return nil, err
 		}
 
 		var start, end int
-		slotRange, err = redigox.Scan(slotRange, &start, &end)
+		slotRange, err = Scan(slotRange, &start, &end)
 		if err != nil {
 			return nil, err
 		}
+		if start < 0 || end < start || end >= HashSlots || len(slotRange) == 0 {
+			return nil, fmt.Errorf("redigox: cluster invalid slot range %d-%d", start, end)
+		}
 
 		sm := slotMapping{start: start, end: end}
-		// store the master address and all replicas
-		for len(slotRange) > 0 {
-			var nodes []any
-			slotRange, err = redigox.Scan(slotRange, &nodes)
+		for _, rawNode := range slotRange {
+			node, err := Values(rawNode)
 			if err != nil {
 				return nil, err
 			}
 
-			var addr string
+			var nodeHost string
 			var port int
-			if _, err = redigox.Scan(nodes, &addr, &port); err != nil {
+			if _, err = Scan(node, &nodeHost, &port); err != nil {
 				return nil, err
 			}
-			sm.nodes = append(sm.nodes, addr+":"+strconv.Itoa(port))
+			if port < 1 || port > 65535 {
+				return nil, fmt.Errorf("redigox: cluster invalid node port %d", port)
+			}
+			if nodeHost == "" {
+				nodeHost = host
+			}
+			sm.nodes = append(sm.nodes, net.JoinHostPort(nodeHost, strconv.Itoa(port)))
 		}
 
 		m = append(m, sm)
@@ -282,50 +328,51 @@ func (c *Cluster) getClusterSlots(addr string) ([]slotMapping, error) {
 	return m, nil
 }
 
-func (c *Cluster) getConnForAddr(addr string, forceDial bool) (redigox.Conn, error) {
-	c.mu.Lock()
-
-	if err := c.err; err != nil {
-		c.mu.Unlock()
+func (c *Cluster) getConnForAddr(addr string, forceDial bool) (Conn, error) {
+	c.mu.RLock()
+	p, err := c.pools[addr], c.err
+	c.mu.RUnlock()
+	if err != nil {
 		return nil, err
 	}
 	if c.CreatePool == nil || forceDial {
-		c.mu.Unlock()
-		return redigox.Dial("tcp", addr, c.DialOptions...)
+		return Dial("tcp", addr, c.DialOptions...)
+	}
+	if p != nil {
+		return c.getFromPool(p)
 	}
 
-	p := c.pools[addr]
-	if p == nil {
-		c.mu.Unlock()
-		pool, err := c.CreatePool(addr, c.DialOptions...)
-		if err != nil {
-			return nil, err
-		}
+	pool, err := c.CreatePool(addr, c.DialOptions...)
+	if err != nil {
+		return nil, err
+	}
+	if pool == nil {
+		return nil, errors.New("redigox: cluster CreatePool returned nil")
+	}
 
-		c.mu.Lock()
-		// check again, concurrent request may have set the pool in the meantime
-		if p = c.pools[addr]; p == nil {
-			if c.pools == nil {
-				c.pools = make(map[string]*redigox.Pool, len(c.StartupNodes))
-			}
-			c.pools[addr] = pool
-			p = pool
-		} else {
-			// Don't assume CreatePool just returned the pool struct, it may have
-			// used a connection or something - always match CreatePool with Close.
-			// Do it in a defer to keep lock time short. Pool.Close always returns
-			// nil.
-			defer func() { _ = pool.Close() }()
+	c.mu.Lock()
+	if err := c.err; err != nil {
+		c.mu.Unlock()
+		_ = pool.Close()
+		return nil, err
+	}
+	if p = c.pools[addr]; p == nil {
+		if c.pools == nil {
+			c.pools = make(map[string]*Pool)
 		}
+		c.pools[addr] = pool
+		p = pool
 	}
 	c.mu.Unlock()
-
+	if p != pool {
+		_ = pool.Close()
+	}
 	return c.getFromPool(p)
 }
 
 // get connection from the pool.
 // use GetContext if PoolWaitTime > 0
-func (c *Cluster) getFromPool(p *redigox.Pool) (redigox.Conn, error) {
+func (c *Cluster) getFromPool(p *Pool) (Conn, error) {
 	if c.PoolWaitTime <= 0 {
 		conn := p.Get()
 		return conn, conn.Err()
@@ -337,12 +384,12 @@ func (c *Cluster) getFromPool(p *redigox.Pool) (redigox.Conn, error) {
 	return p.GetContext(ctx)
 }
 
-var errNoNodeForSlot = errors.New("redisc: no node for slot")
+var errNoNodeForSlot = errors.New("redigox: cluster no node for slot")
 
-func (c *Cluster) getConnForSlot(slot int, forceDial, readOnly bool) (redigox.Conn, string, error) {
-	c.mu.Lock()
+func (c *Cluster) getConnForSlot(slot int, forceDial, readOnly bool) (Conn, string, error) {
+	c.mu.RLock()
 	addrs := c.mapping[slot]
-	c.mu.Unlock()
+	c.mu.RUnlock()
 	if len(addrs) == 0 {
 		return nil, "", errNoNodeForSlot
 	}
@@ -367,7 +414,7 @@ func (c *Cluster) getConnForSlot(slot int, forceDial, readOnly bool) (redigox.Co
 	return conn, addr, err
 }
 
-func (c *Cluster) getRandomConn(forceDial, readOnly bool) (redigox.Conn, string, error) {
+func (c *Cluster) getRandomConn(forceDial, readOnly bool) (Conn, string, error) {
 	addrs, _ := c.getNodeAddrs(readOnly)
 
 	var errMsgs []string //nolint:prealloc
@@ -382,7 +429,7 @@ func (c *Cluster) getRandomConn(forceDial, readOnly bool) (redigox.Conn, string,
 		}
 		errMsgs = append(errMsgs, err.Error())
 	}
-	msg := "redisc: failed to get a connection"
+	msg := "redigox: cluster failed to get a connection"
 	if len(errMsgs) > 0 {
 		msg += "\n"
 		msg += strings.Join(errMsgs, "\n")
@@ -390,7 +437,7 @@ func (c *Cluster) getRandomConn(forceDial, readOnly bool) (redigox.Conn, string,
 	return nil, "", errors.New(msg)
 }
 
-func (c *Cluster) getConn(preferredSlot int, forceDial, readOnly bool) (conn redigox.Conn, addr string, err error) {
+func (c *Cluster) getConn(preferredSlot int, forceDial, readOnly bool) (conn Conn, addr string, err error) {
 	if preferredSlot >= 0 {
 		conn, addr, err = c.getConnForSlot(preferredSlot, forceDial, readOnly)
 		if err == errNoNodeForSlot {
@@ -435,33 +482,29 @@ func (c *Cluster) getNodeAddrs(preferReplicas bool) (addrs []string, replicas bo
 
 // Dial returns a connection the same way as Get, but it guarantees that the
 // connection will not be managed by the pool, even if CreatePool is set. The
-// actual returned type is *Conn, see its documentation for details.
-func (c *Cluster) Dial() (redigox.Conn, error) {
-	c.mu.Lock()
-	err := c.err
-	c.mu.Unlock()
-
-	if err != nil {
-		return nil, err
+// actual returned type is *ClusterConn, see its documentation for details.
+func (c *Cluster) Dial() (Conn, error) {
+	conn := c.newConn(true)
+	if conn.err != nil {
+		return nil, conn.err
 	}
-
-	return &Conn{
-		cluster:   c,
-		forceDial: true,
-	}, nil
+	return conn, nil
 }
 
-// Get returns a redigox.Conn interface that can be used to call redis commands
+// Get returns a Conn interface that can be used to call redis commands
 // on the cluster. The application must close the returned connection. The
-// actual returned type is *Conn, see its documentation for details.
-func (c *Cluster) Get() redigox.Conn {
-	c.mu.Lock()
-	err := c.err
-	c.mu.Unlock()
+// actual returned type is *ClusterConn, see its documentation for details.
+func (c *Cluster) Get() Conn {
+	return c.newConn(false)
+}
 
-	return &Conn{
-		cluster: c,
-		err:     err,
+func (c *Cluster) newConn(forceDial bool) *ClusterConn {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return &ClusterConn{
+		cluster:   c,
+		forceDial: forceDial,
+		err:       c.err,
 	}
 }
 
@@ -485,15 +528,15 @@ func (c *Cluster) Get() redigox.Conn {
 // connection provided to fn is not a ReadOnly connection (conn.ReadOnly hasn't
 // been called on it), it is up to fn to execute the READONLY redis command if
 // required.
-func (c *Cluster) EachNode(replicas bool, fn func(addr string, conn redigox.Conn) error) error {
+func (c *Cluster) EachNode(replicas bool, fn func(addr string, conn Conn) error) error {
 	addrs, ok := c.getNodeAddrs(replicas)
 	if len(addrs) == 0 || replicas && !ok {
-		return errors.New("redisc: no known node address")
+		return errors.New("redigox: cluster no known node address")
 	}
 
 	for _, addr := range addrs {
 		conn, err := c.getConnForAddr(addr, false)
-		cconn := &Conn{
+		cconn := &ClusterConn{
 			cluster:   c,
 			boundAddr: addr,
 			rc:        conn,
@@ -516,26 +559,29 @@ func (c *Cluster) EachNode(replicas bool, fn func(addr string, conn redigox.Conn
 // that were created, if any.
 func (c *Cluster) Close() error {
 	c.mu.Lock()
-	err := c.err
-	if err == nil {
-		c.err = errors.New("redisc: closed")
-		for _, p := range c.pools {
-			_ = p.Close()
-		}
-		// keep c.pools around so that Stats can still be called after Close
+	if c.err != nil {
+		err := c.err
+		c.mu.Unlock()
+		return err
 	}
+	c.err = errors.New("redigox: cluster closed")
+	pools := c.pools
 	c.mu.Unlock()
 
-	return err
+	// Once closed, pools stays available for Stats and is no longer modified.
+	for _, pool := range pools {
+		_ = pool.Close()
+	}
+	return nil
 }
 
 // Stats returns the current statistics for all pools. Keys are node's
 // addresses.
-func (c *Cluster) Stats() map[string]redigox.PoolStats {
+func (c *Cluster) Stats() map[string]PoolStats {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	stats := make(map[string]redigox.PoolStats, len(c.pools))
+	stats := make(map[string]PoolStats, len(c.pools))
 	for address, pool := range c.pools {
 		stats[address] = pool.Stats()
 	}

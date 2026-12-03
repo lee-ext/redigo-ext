@@ -1,4 +1,4 @@
-package redisc
+package redigox
 
 import (
 	"net"
@@ -8,9 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/redigox"
-	"github.com/gomodule/redigo/redisc/redistest"
-	"github.com/gomodule/redigo/redisc/redistest/resp"
+	"github.com/gomodule/redigo/internal/redistest"
+	"github.com/gomodule/redigo/internal/redistest/resp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -197,14 +196,14 @@ func TestRetryConnErrs(t *testing.T) {
 	assert.Error(t, rc.Send("A"), "Send")
 	assert.Error(t, rc.Close(), "Close after Close")
 
-	_, err = RetryConn(rc, 3, time.Second) // RetryConn, but conn is not a *Conn
-	assert.Error(t, err, "RetryConn with a non-*Conn")
+	_, err = RetryConn(rc, 3, time.Second) // RetryConn, but conn is not a *ClusterConn
+	assert.Error(t, err, "RetryConn with a non-*ClusterConn")
 }
 
 func testRetryConnTooManyAttempts(t *testing.T, ports []string) {
 	c := &Cluster{
 		StartupNodes: ports,
-		DialOptions:  []redigox.DialOption{redigox.DialConnectTimeout(2 * time.Second)},
+		DialOptions:  []DialOption{DialConnectTimeout(2 * time.Second)},
 	}
 	defer func() { _ = c.Close() }()
 
@@ -213,7 +212,7 @@ func testRetryConnTooManyAttempts(t *testing.T, ports []string) {
 	// create a connection and bind to key "a"
 	conn := c.Get()
 	defer func() { _ = conn.Close() }()
-	require.NoError(t, conn.(*Conn).Bind("a"), "Bind")
+	require.NoError(t, conn.(*ClusterConn).Bind("a"), "Bind")
 
 	// wrap it in a RetryConn with a single attempt allowed
 	rc, err := RetryConn(conn, 1, 100*time.Millisecond)
@@ -228,7 +227,7 @@ func testRetryConnTooManyAttempts(t *testing.T, ports []string) {
 func testRetryConnMoved(t *testing.T, ports []string) {
 	c := &Cluster{
 		StartupNodes: ports,
-		DialOptions:  []redigox.DialOption{redigox.DialConnectTimeout(2 * time.Second)},
+		DialOptions:  []DialOption{DialConnectTimeout(2 * time.Second)},
 	}
 	defer func() { _ = c.Close() }()
 
@@ -237,7 +236,7 @@ func testRetryConnMoved(t *testing.T, ports []string) {
 	// create a connection and bind to key "a"
 	conn := c.Get()
 	defer func() { _ = conn.Close() }()
-	require.NoError(t, conn.(*Conn).Bind("a"), "Bind")
+	require.NoError(t, conn.(*ClusterConn).Bind("a"), "Bind")
 
 	// cluster's mapping for "a" should be 15495, "b" is 3300, check that
 	// the MOVED did update the mapping of "b", and did not touch "a"
@@ -278,7 +277,7 @@ func testRetryConnMoved(t *testing.T, ports []string) {
 
 	reply, err := rc.Do("GET", "b")
 	require.NoError(t, err, "GET b")
-	v, err := redigox.String(reply)
+	v, err := String(reply)
 	if assert.NoError(t, err, "GET b") {
 		assert.Equal(t, "x", v, "GET value")
 	}
@@ -289,7 +288,7 @@ func testRetryConnTriggerRefreshes(t *testing.T, ports []string) {
 	done := make(chan bool, 1)
 	c := &Cluster{
 		StartupNodes: []string{ports[0]},
-		DialOptions:  []redigox.DialOption{redigox.DialConnectTimeout(2 * time.Second)},
+		DialOptions:  []DialOption{DialConnectTimeout(2 * time.Second)},
 		CreatePool:   createPool,
 		LayoutRefresh: func(old, new [HashSlots][]string) {
 			atomic.AddInt64(&count, 1)
@@ -322,19 +321,19 @@ func testRetryConnTriggerRefreshes(t *testing.T, ports []string) {
 
 	reply, err := conn.Do("GET", "a")
 	require.NoError(t, err, "GET a")
-	v, err := redigox.Int64(reply)
+	v, err := Int64(reply)
 	if assert.NoError(t, err, "GET a") {
 		assert.Equal(t, int64(2), v)
 	}
 	reply, err = conn.Do("GET", "b")
 	require.NoError(t, err, "GET b")
-	v, err = redigox.Int64(reply)
+	v, err = Int64(reply)
 	if assert.NoError(t, err, "GET b") {
 		assert.Equal(t, int64(3), v)
 	}
 	reply, err = conn.Do("GET", "abc")
 	require.NoError(t, err, "GET abc")
-	v, err = redigox.Int64(reply)
+	v, err = Int64(reply)
 	if assert.NoError(t, err, "GET abc") {
 		assert.Equal(t, int64(4), v)
 	}
@@ -358,12 +357,12 @@ func testRetryConnTriggerRefreshes(t *testing.T, ports []string) {
 
 	// verify the connections count from the servers
 	var clients int
-	err = c.EachNode(false, func(addr string, conn redigox.Conn) error {
+	err = c.EachNode(false, func(addr string, conn Conn) error {
 		reply, err := conn.Do("CLIENT", "LIST", "TYPE", "normal")
 		if err != nil {
 			return err
 		}
-		s, err := redigox.String(reply)
+		s, err := String(reply)
 		if err != nil {
 			return err
 		}

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/redisc/redistest/resp"
+	"github.com/gomodule/redigo/internal/redistest/resp"
 	"github.com/stretchr/testify/require"
 )
 

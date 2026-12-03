@@ -1,4 +1,4 @@
-package redisc
+package redigox
 
 import (
 	"strings"

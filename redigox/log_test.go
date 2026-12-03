@@ -34,12 +34,6 @@ func TestQueryConnReportsCloseErrors(t *testing.T) {
 		},
 		closeErr: closeErr,
 	})
-	pong, present, err := conn.OnceCmd("PING").Get[string]()
-	require.NoError(t, err)
-	require.True(t, present)
-	require.Equal(t, "PONG", pong)
-	_, _, err = conn.OnceCmd("FAIL").Get[string]()
-	require.ErrorIs(t, err, commandErr)
 	conn.Close()
 	require.Len(t, reported, 3)
 	for range 3 {

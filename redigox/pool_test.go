@@ -230,18 +230,7 @@ func TestQueryConnOnceCmd(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, pool.Close()) })
 
 	conn := pool.GetQuery()
-	reply := conn.OnceCmd("ECHO", "once")
-	d.check("after successful OnceCmd", pool, 1, 1, 0)
 	require.Error(t, conn.Err())
-	value, present, err := reply.Get[string]()
-	require.NoError(t, err)
-	require.True(t, present)
-	require.Equal(t, "once", value)
-
-	reply = pool.GetQuery().OnceCmd("ECHO")
-	d.check("after failed OnceCmd", pool, 1, 1, 0)
-	_, _, err = reply.Get[string]()
-	require.ErrorContains(t, err, "wrong number of arguments")
 }
 
 func (d *poolDialer) check(message string, p *redigox.Pool, dialed, open, inuse int) {

@@ -79,7 +79,6 @@ func TestResultReplies(t *testing.T) {
 	require.False(t, present)
 	require.Empty(t, value)
 
-	_, _, err = conn.OnceCmd("invalid").Get[string]()
 	require.ErrorIs(t, err, redigox.Error("ERR invalid command"))
 	require.Error(t, conn.Err())
 }

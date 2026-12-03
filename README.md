@@ -47,6 +47,9 @@ Share the pool across goroutines and borrow a `QueryConn` with `pool.Get()` for 
 ## Pipelines
 
 ```go
+conn := pool.Get()
+defer conn.Close()
+
 keys := []string{"user:42:name", "user:43:name"}
 for _, key := range keys {
 	if err := conn.Send("GET", key); err != nil {

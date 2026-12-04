@@ -1,7 +1,4 @@
-// Package resp implements an efficient decoder for the Redis Serialization Protocol (RESP).
-//
-// See http://redis.io/topics/protocol for the reference.
-package resp
+package redisfixture
 
 import (
 	"bytes"

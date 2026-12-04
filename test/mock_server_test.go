@@ -3,14 +3,14 @@ package test
 import (
 	"testing"
 
-	"github.com/gomodule/redigo/internal/redistest"
 	"github.com/gomodule/redigo/redigox"
+	"github.com/gomodule/redigo/test/redisfixture"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestMockServer(t *testing.T) {
-	s := redistest.StartMockServer(t, func(cmd string, args ...string) any {
+	s := redisfixture.StartMockServer(t, func(cmd string, args ...string) any {
 		return cmd
 	})
 	defer s.Close()

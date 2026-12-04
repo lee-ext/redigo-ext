@@ -1,4 +1,5 @@
-package redistest
+// Package redisfixture provides a mock Redis server and RESP codecs for tests.
+package redisfixture
 
 import (
 	"bufio"
@@ -7,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/internal/redistest/resp"
 	"github.com/stretchr/testify/require"
 )
 
@@ -90,14 +90,14 @@ func (s *MockServer) serveConn(c net.Conn) {
 	br := bufio.NewReader(c)
 	for {
 		// Get the request
-		ar, err := resp.DecodeRequest(br)
+		ar, err := DecodeRequest(br)
 		if err != nil {
 			return
 		}
 
 		// Handle the response
 		v := s.h(ar[0], ar[1:]...)
-		if err := resp.Encode(c, v); err != nil {
+		if err := Encode(c, v); err != nil {
 			panic(err)
 		}
 	}

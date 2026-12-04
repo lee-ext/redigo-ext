@@ -187,7 +187,7 @@ if present {
 
 ## Tests
 
-Run `go test -race ./...` with `redis-server` available. Integration tests live in `test`, and white-box tests live in `test/testdata`. The runner uses a Go overlay to compile the white-box tests in their original packages. Run the PING benchmark with `go test -v ./test -run '^TestWhitebox$' -whitebox.bench '^BenchmarkDoPing$'`.
+Run `go test -race ./...` with `redis-server` available. Integration tests live in `test`, the white-box suite lives in `test/testdata`, and the mock Redis server and its RESP codecs live in `test/redisfixture`. The runner uses a Go overlay to compile the white-box suite in `redigox`. Run the PING benchmark with `go test -v ./test -run '^TestWhitebox$' -whitebox.bench '^BenchmarkDoPing$'`.
 
 The data type, Stream, and Pub/Sub integration tests connect to Redis or Valkey at `127.0.0.1:6379`. Set `REDIGOX_TEST_USERNAME` and `REDIGOX_TEST_PASSWORD` for the `go test ./test` process. The tests skip if both variables are unset and delete any keys they create. [Test source](test)
 

@@ -8,34 +8,33 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/internal/redistest"
-	"github.com/gomodule/redigo/internal/redistest/resp"
+	"github.com/gomodule/redigo/test/redisfixture"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestRetryConnAsk(t *testing.T) {
-	var s *redistest.MockServer
+	var s *redisfixture.MockServer
 	var asking int32
 
 	// test a newRetryConn that receves an ASK error, but that redirects
 	// to the same address (only to validate that ASKING is properly
 	// sent first).
-	s = redistest.StartMockServer(t, func(cmd string, args ...string) any {
+	s = redisfixture.StartMockServer(t, func(cmd string, args ...string) any {
 		switch cmd {
 		case "CLUSTER":
 			addr, port, _ := net.SplitHostPort(s.Addr)
 			nPort, _ := strconv.Atoi(port)
 			// reply that all slots are served by this server
-			return resp.Array{
-				0: resp.Array{0: int64(0), 1: int64(HashSlots - 1), 2: resp.Array{0: addr, 1: int64(nPort)}},
+			return redisfixture.Array{
+				0: redisfixture.Array{0: int64(0), 1: int64(HashSlots - 1), 2: redisfixture.Array{0: addr, 1: int64(nPort)}},
 			}
 
 		case "GET":
 			// if asking wasn't sent first, reply with ASK for slot 1234 to
 			// the same current address.
 			if atomic.LoadInt32(&asking) == 0 {
-				return resp.Error("ASK 1234 " + s.Addr)
+				return redisfixture.Error("ASK 1234 " + s.Addr)
 			}
 
 			// if asking was sent, reply with OK
@@ -47,7 +46,7 @@ func TestRetryConnAsk(t *testing.T) {
 			return nil
 		}
 
-		return resp.Error("unexpected command " + cmd)
+		return redisfixture.Error("unexpected command " + cmd)
 	})
 	defer s.Close()
 
@@ -77,30 +76,30 @@ func TestRetryConnAsk(t *testing.T) {
 }
 
 func TestRetryConnAskDistinctServers(t *testing.T) {
-	var s1, s2 *redistest.MockServer
+	var s1, s2 *redisfixture.MockServer
 	var asking int32
 
 	// all slots are served by server s1, but simulate a migration on a slot
 	// and reply with ASK to s2, and make sure that s2 received the ASKING
 	// and subsequent command.
-	s1 = redistest.StartMockServer(t, func(cmd string, args ...string) any {
+	s1 = redisfixture.StartMockServer(t, func(cmd string, args ...string) any {
 		switch cmd {
 		case "CLUSTER":
 			addr, port, _ := net.SplitHostPort(s1.Addr)
 			nPort, _ := strconv.Atoi(port)
 			// reply that all slots are served by this server
-			return resp.Array{
-				0: resp.Array{0: int64(0), 1: int64(HashSlots - 1), 2: resp.Array{0: addr, 1: int64(nPort)}},
+			return redisfixture.Array{
+				0: redisfixture.Array{0: int64(0), 1: int64(HashSlots - 1), 2: redisfixture.Array{0: addr, 1: int64(nPort)}},
 			}
 		case "GET":
 			// reply with ASK redirection
-			return resp.Error("ASK 1234 " + s2.Addr)
+			return redisfixture.Error("ASK 1234 " + s2.Addr)
 		}
-		return resp.Error("unexpected command " + cmd)
+		return redisfixture.Error("unexpected command " + cmd)
 	})
 	defer s1.Close()
 
-	s2 = redistest.StartMockServer(t, func(cmd string, args ...string) any {
+	s2 = redisfixture.StartMockServer(t, func(cmd string, args ...string) any {
 		switch cmd {
 		case "GET":
 			return "ok"
@@ -109,7 +108,7 @@ func TestRetryConnAskDistinctServers(t *testing.T) {
 			atomic.AddInt32(&asking, 1)
 			return nil
 		}
-		return resp.Error("unexpected command " + cmd)
+		return redisfixture.Error("unexpected command " + cmd)
 	})
 	defer s2.Close()
 
@@ -132,25 +131,25 @@ func TestRetryConnAskDistinctServers(t *testing.T) {
 }
 
 func TestRetryConnTryAgain(t *testing.T) {
-	var s *redistest.MockServer
+	var s *redisfixture.MockServer
 	var tryagain int32
 
-	s = redistest.StartMockServer(t, func(cmd string, args ...string) any {
+	s = redisfixture.StartMockServer(t, func(cmd string, args ...string) any {
 		switch cmd {
 		case "CLUSTER":
 			addr, port, _ := net.SplitHostPort(s.Addr)
 			nPort, _ := strconv.Atoi(port)
-			return resp.Array{
-				0: resp.Array{0: int64(0), 1: int64(16383), 2: resp.Array{0: addr, 1: int64(nPort)}},
+			return redisfixture.Array{
+				0: redisfixture.Array{0: int64(0), 1: int64(16383), 2: redisfixture.Array{0: addr, 1: int64(nPort)}},
 			}
 		case "GET":
 			if atomic.LoadInt32(&tryagain) < 2 {
 				atomic.AddInt32(&tryagain, 1)
-				return resp.Error("TRYAGAIN")
+				return redisfixture.Error("TRYAGAIN")
 			}
 			return "ok"
 		}
-		return resp.Error("unexpected command " + cmd)
+		return redisfixture.Error("unexpected command " + cmd)
 	})
 	defer s.Close()
 

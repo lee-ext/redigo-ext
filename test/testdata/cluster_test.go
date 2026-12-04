@@ -9,8 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/internal/redistest"
-	"github.com/gomodule/redigo/internal/redistest/resp"
+	"github.com/gomodule/redigo/test/redisfixture"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -250,8 +249,8 @@ func testClusterRefreshStartWithReplica(t *testing.T, ports []string) {
 }
 
 func TestClusterRefreshAllFail(t *testing.T) {
-	s := redistest.StartMockServer(t, func(cmd string, args ...string) any {
-		return resp.Error("nope")
+	s := redisfixture.StartMockServer(t, func(cmd string, args ...string) any {
+		return redisfixture.Error("nope")
 	})
 	defer s.Close()
 
@@ -405,7 +404,7 @@ func TestClusterPoolDiscardsBrokenConnection(t *testing.T) {
 }
 
 func TestGetPoolTimedOut(t *testing.T) {
-	s := redistest.StartMockServer(t, func(cmd string, args ...string) any {
+	s := redisfixture.StartMockServer(t, func(cmd string, args ...string) any {
 		return nil
 	})
 	defer s.Close()
@@ -439,7 +438,7 @@ func TestGetPoolTimedOut(t *testing.T) {
 // TestGetPoolWaitOnFull test that we could get the connection when the pool
 // is full and we can wait for it
 func TestGetPoolWaitOnFull(t *testing.T) {
-	s := redistest.StartMockServer(t, func(cmd string, args ...string) any {
+	s := redisfixture.StartMockServer(t, func(cmd string, args ...string) any {
 		return nil
 	})
 	defer s.Close()

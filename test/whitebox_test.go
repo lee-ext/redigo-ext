@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -33,12 +32,7 @@ func TestWhitebox(t *testing.T) {
 	files := make(map[string]string, len(entries))
 	for _, entry := range entries {
 		name := entry.Name()
-		pkg := "redigox"
-		if respName, ok := strings.CutPrefix(name, "resp_"); ok {
-			name = respName
-			pkg = "internal/redistest/resp"
-		}
-		files[filepath.Join(root, pkg, name)] = filepath.Join(testDir, sources, entry.Name())
+		files[filepath.Join(root, "redigox", name)] = filepath.Join(testDir, sources, name)
 	}
 	overlay, err := json.Marshal(struct {
 		Replace map[string]string
@@ -58,7 +52,7 @@ func TestWhitebox(t *testing.T) {
 	if testing.Verbose() {
 		args = append(args, "-v")
 	}
-	args = append(args, "./redigox", "./internal/redistest/resp")
+	args = append(args, "./redigox")
 	cmd := exec.CommandContext(t.Context(), "go", args...)
 	cmd.Dir = root
 	output, err := cmd.CombinedOutput()

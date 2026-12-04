@@ -19,7 +19,7 @@ import (
 	"fmt"
 )
 
-// PubSubConn uses a dedicated connection for channel and pattern subscriptions.
+// PubSubConn uses a dedicated connection for channel, pattern, and shard subscriptions.
 // It supports one reader and one writer. Close it after they have stopped.
 type PubSubConn struct {
 	c connWithContext
@@ -76,6 +76,13 @@ func (p PubSubConn) PSubscribe(patterns ...string) error {
 	return p.send("PSUBSCRIBE", patterns)
 }
 
+// SSubscribe requests subscriptions to shard channels. Read acknowledgments with Receive.
+// In a cluster, each call requires channels in one slot. Subscribe before other
+// operations to bind the connection to the node serving that slot.
+func (p PubSubConn) SSubscribe(channels ...string) error {
+	return p.send("SSUBSCRIBE", channels)
+}
+
 // Unsubscribe removes the selected channel subscriptions, or all if none are specified.
 func (p PubSubConn) Unsubscribe(channels ...string) error {
 	return p.send("UNSUBSCRIBE", channels)
@@ -84,6 +91,11 @@ func (p PubSubConn) Unsubscribe(channels ...string) error {
 // PUnsubscribe removes the selected pattern subscriptions, or all if none are specified.
 func (p PubSubConn) PUnsubscribe(patterns ...string) error {
 	return p.send("PUNSUBSCRIBE", patterns)
+}
+
+// SUnsubscribe removes the selected shard subscriptions, or all if none are specified.
+func (p PubSubConn) SUnsubscribe(channels ...string) error {
+	return p.send("SUNSUBSCRIBE", channels)
 }
 
 // Ping sends a ping while subscribed. Read the PubSubPong with Receive.
@@ -146,7 +158,7 @@ func decodePubSubEvent(reply any) (PubSubEvent, error) {
 	}
 	var event PubSubEvent
 	switch kind {
-	case "message":
+	case "message", "smessage":
 		var message PubSubMsg
 		_, err = scanReply(fields, &message.Channel, &message.Data)
 		event = message
@@ -154,7 +166,7 @@ func decodePubSubEvent(reply any) (PubSubEvent, error) {
 		var message PubSubMsg
 		_, err = scanReply(fields, &message.Pattern, &message.Channel, &message.Data)
 		event = message
-	case "subscribe", "psubscribe", "unsubscribe", "punsubscribe":
+	case "subscribe", "psubscribe", "ssubscribe", "unsubscribe", "punsubscribe", "sunsubscribe":
 		subscription := Subscribe{Action: kind}
 		_, err = scanReply(fields, &subscription.Channel, &subscription.Count)
 		event = subscription

@@ -23,6 +23,7 @@ const (
 	connectionMultiState
 	connectionSubscribeState
 	connectionMonitorState
+	connectionShardSubscribeState
 )
 
 type commandInfo struct {
@@ -38,6 +39,7 @@ var commandInfos = map[string]commandInfo{
 	"DISCARD":    {Clear: connectionWatchState | connectionMultiState},
 	"PSUBSCRIBE": {Set: connectionSubscribeState},
 	"SUBSCRIBE":  {Set: connectionSubscribeState},
+	"SSUBSCRIBE": {Set: connectionShardSubscribeState},
 	"MONITOR":    {Set: connectionMonitorState},
 }
 

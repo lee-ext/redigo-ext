@@ -465,6 +465,14 @@ func (ac *activeConn) reset(conn connWithContext) error {
 				return err
 			}
 		}
+	}
+	if ac.state&connectionShardSubscribeState != 0 {
+		if err := conn.Send("SUNSUBSCRIBE"); err != nil {
+			return err
+		}
+	}
+	const subscriptionStates = connectionSubscribeState | connectionShardSubscribeState
+	if ac.state&subscriptionStates != 0 {
 		// To detect the end of the message stream, ask the server to echo
 		// a sentinel value and read until we see that value.
 		sentinelOnce.Do(initSentinel)
@@ -480,7 +488,7 @@ func (ac *activeConn) reset(conn connWithContext) error {
 				return err
 			}
 			if p, ok := p.([]byte); ok && bytes.Equal(p, sentinel) {
-				ac.state &^= connectionSubscribeState
+				ac.state &^= subscriptionStates
 				break
 			}
 		}

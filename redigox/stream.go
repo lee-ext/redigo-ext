@@ -69,25 +69,25 @@ func (s StreamConn) CreateGroup(key, group, id string, mkStream bool) error {
 // Zero block reads without waiting, a positive block sets the server wait
 // time, and a negative block lets the server wait indefinitely.
 // A missing reply or server-side block timeout returns nil, nil.
-func (s StreamConn) Read(count int, block time.Duration, cursors ...StreamCursor) ([]StreamRes, error) {
+func (s StreamConn) Read(count int, block time.Duration, cursors ...StreamCursor) ([]StreamBatch, error) {
 	return s.ReadWithContext(context.Background(), count, block, cursors...)
 }
 
 // ReadWithContext is like Read with cancellation. Canceling an in-flight read
 // closes the underlying socket.
-func (s StreamConn) ReadWithContext(ctx context.Context, count int, block time.Duration, cursors ...StreamCursor) ([]StreamRes, error) {
+func (s StreamConn) ReadWithContext(ctx context.Context, count int, block time.Duration, cursors ...StreamCursor) ([]StreamBatch, error) {
 	return s.readWithContext(ctx, "XREAD", nil, count, block, cursors)
 }
 
 // ReadGroup reads entries for a consumer. Use ">" as the cursor ID for
 // new entries, and Ack after processing them. Count and block follow Read.
-func (s StreamConn) ReadGroup(group, consumer string, count int, block time.Duration, cursors ...StreamCursor) ([]StreamRes, error) {
+func (s StreamConn) ReadGroup(group, consumer string, count int, block time.Duration, cursors ...StreamCursor) ([]StreamBatch, error) {
 	return s.ReadGroupWithContext(context.Background(), group, consumer, count, block, cursors...)
 }
 
 // ReadGroupWithContext is like ReadGroup with the cancellation behavior of
 // ReadWithContext.
-func (s StreamConn) ReadGroupWithContext(ctx context.Context, group, consumer string, count int, block time.Duration, cursors ...StreamCursor) ([]StreamRes, error) {
+func (s StreamConn) ReadGroupWithContext(ctx context.Context, group, consumer string, count int, block time.Duration, cursors ...StreamCursor) ([]StreamBatch, error) {
 	return s.readWithContext(ctx, "XREADGROUP", []any{"GROUP", group, consumer}, count, block, cursors)
 }
 
@@ -105,7 +105,7 @@ func (s StreamConn) Ack(key, group string, ids ...string) (int64, error) {
 	return int64Reply(reply)
 }
 
-func (s StreamConn) readWithContext(ctx context.Context, command string, args []any, count int, block time.Duration, cursors []StreamCursor) ([]StreamRes, error) {
+func (s StreamConn) readWithContext(ctx context.Context, command string, args []any, count int, block time.Duration, cursors []StreamCursor) ([]StreamBatch, error) {
 	if len(cursors) == 0 {
 		return nil, errors.New("redigox: stream read requires at least one cursor")
 	}
@@ -153,8 +153,8 @@ func (s StreamConn) readWithContext(ctx context.Context, command string, args []
 	return decodeStreamItems(reply, "reply", streamReply)
 }
 
-// StreamRes contains the name and messages of one stream.
-type StreamRes struct {
+// StreamBatch contains the name and messages of one stream.
+type StreamBatch struct {
 	Name     string
 	Messages []StreamMsg
 }
@@ -187,24 +187,86 @@ func (m StreamMsg) GetField[T RedisType](name string) (T, bool, error) {
 	return zero, false, nil
 }
 
+// StreamPending summarizes a consumer group's pending entries.
+type StreamPending struct {
+	Count     int64
+	MinId     string
+	MaxId     string
+	Consumers []T2[string, int64]
+}
+
+// StreamPendingEntry describes an entry awaiting acknowledgment.
+type StreamPendingEntry struct {
+	Id         string
+	Consumer   string
+	Idle       int64
+	Deliveries int64
+}
+
+// StreamAutoClaim contains claimed messages and the cursor for the next call.
+type StreamAutoClaim struct {
+	NextId     string
+	Entries    []StreamMsg
+	DeletedIds []string
+}
+
+// StreamAutoClaimIds contains claimed message IDs when JUSTID is used.
+type StreamAutoClaimIds struct {
+	NextId     string
+	Entries    []string
+	DeletedIds []string
+}
+
+// StreamInfo describes a stream and its first and last entries.
+type StreamInfo struct {
+	Length          int64      `json:"length"`
+	RadixTreeKeys   int64      `json:"radix-tree-keys"`
+	RadixTreeNodes  int64      `json:"radix-tree-nodes"`
+	LastGeneratedId string     `json:"last-generated-id"`
+	MaxDeletedId    string     `json:"max-deleted-entry-id"`
+	EntriesAdded    int64      `json:"entries-added"`
+	RecordedFirstId string     `json:"recorded-first-entry-id"`
+	Groups          int64      `json:"groups"`
+	FirstEntry      *StreamMsg `json:"first-entry"`
+	LastEntry       *StreamMsg `json:"last-entry"`
+}
+
+// StreamGroupInfo describes a stream's consumer group.
+type StreamGroupInfo struct {
+	Name            string `json:"name"`
+	Consumers       int64  `json:"consumers"`
+	Pending         int64  `json:"pending"`
+	LastDeliveredId string `json:"last-delivered-id"`
+	EntriesRead     *int64 `json:"entries-read"`
+	Lag             *int64 `json:"lag"`
+}
+
+// StreamConsumerInfo describes a consumer within a stream group.
+type StreamConsumerInfo struct {
+	Name     string `json:"name"`
+	Pending  int64  `json:"pending"`
+	Idle     int64  `json:"idle"`
+	Inactive *int64 `json:"inactive"`
+}
+
 // streamReply decodes one [stream name, messages] entry from an XREAD reply.
-func streamReply(reply any) (StreamRes, error) {
+func streamReply(reply any) (StreamBatch, error) {
 	values, err := valuesReply(reply)
 	if err != nil {
-		return StreamRes{}, err
+		return StreamBatch{}, err
 	}
 	if len(values) != 2 {
-		return StreamRes{}, fmt.Errorf("redigox: expected 2 stream fields, got %d", len(values))
+		return StreamBatch{}, fmt.Errorf("redigox: expected 2 stream fields, got %d", len(values))
 	}
 	name, err := stringReply(values[0])
 	if err != nil {
-		return StreamRes{}, fmt.Errorf("redigox: stream name: %w", err)
+		return StreamBatch{}, fmt.Errorf("redigox: stream name: %w", err)
 	}
 	messages, err := decodeStreamItems(values[1], "message", decodeStreamMsg)
 	if err != nil {
-		return StreamRes{}, err
+		return StreamBatch{}, err
 	}
-	return StreamRes{Name: name, Messages: messages}, nil
+	return StreamBatch{Name: name, Messages: messages}, nil
 }
 
 func decodeStreamItems[T any](reply any, item string, decode func(any) (T, error)) ([]T, error) {

@@ -83,7 +83,7 @@ for _, key := range keys {
 
 ## Pub/Sub
 
-Keep a dedicated connection for subscriptions and publish on a separate connection. `Receive()` and `ReceiveWithContext(ctx)` each return a `PubSubMsg`, `Subscribe`, or `PubSubPong`. Both direct and pattern messages report `"message"` from `PubSubKind()`. Use `PubSubMsg.Get[T]()` to convert the payload, or read `Data` for the original bytes. [Redis Pub/Sub](https://redis.io/docs/latest/develop/pubsub/)
+Keep a dedicated connection for subscriptions and publish on a separate connection. `Receive()` and `ReceiveWithContext(ctx)` each return a `PubSubMsg`, `Subscribe`, or `PubSubPong`. Direct, pattern, and shard messages all report `"message"` from `PubSubKind()`. Use `PubSubMsg.Get[T]()` to convert the payload, or read `Data` for the original bytes. [Redis Pub/Sub](https://redis.io/docs/latest/develop/pubsub/)
 
 ```go
 sub := pool.GetPubSub()
@@ -114,6 +114,8 @@ for {
 	}
 }
 ```
+
+For sharded Pub/Sub, use `SSubscribe` and `SUnsubscribe`, and publish with `Cmd("SPUBLISH", channel, payload)` on a separate query connection. In a cluster, call `SSubscribe` first on a fresh subscription connection to route it by channel slot. Pass channels from one slot per call and use separate connections for channels served by different nodes. [Redis sharded Pub/Sub](https://redis.io/docs/latest/develop/pubsub/#sharded-pubsub)
 
 ## Lua scripts
 

@@ -40,6 +40,7 @@ func TestClusterRedis(t *testing.T) {
 
 	t.Run("refresh", func(t *testing.T) { testClusterRefresh(t, ports) })
 	t.Run("typed queries", func(t *testing.T) { testClusterQueries(t, ports) })
+	t.Run("sharded pubsub", func(t *testing.T) { testClusterShardPubSub(t, ports) })
 	t.Run("needs refresh", func(t *testing.T) { testClusterNeedsRefresh(t, ports) })
 	t.Run("close", func(t *testing.T) { testClusterClose(t, ports) })
 	t.Run("closed refresh", func(t *testing.T) { testClusterClosedRefresh(t, ports) })
@@ -50,6 +51,75 @@ func TestClusterRedis(t *testing.T) {
 	t.Run("retry conn too many attempts", func(t *testing.T) { testRetryConnTooManyAttempts(t, ports) })
 	t.Run("retry conn moved", func(t *testing.T) { testRetryConnMoved(t, ports) })
 	t.Run("retry conn trigger refresh", func(t *testing.T) { testRetryConnTriggerRefreshes(t, ports) })
+}
+
+func testClusterShardPubSub(t *testing.T, ports []string) {
+	cluster, err := DialCluster(ports, DialConnectTimeout(2*time.Second), DialReadTimeout(2*time.Second))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, cluster.Close()) })
+	reply, err := commandOnBorrowed(cluster, "COMMAND", "INFO", "SSUBSCRIBE")
+	require.NoError(t, err)
+	if reply.([]any)[0] == nil {
+		t.Skip("server does not support sharded Pub/Sub")
+	}
+
+	const first, second = "{shard-events}:orders", "{shard-events}:invoices"
+	const payload = "42"
+	publish := func(want int64) {
+		t.Helper()
+		count, err := commandOnBorrowed(cluster, "SPUBLISH", first, payload)
+		require.NoError(t, err)
+		require.Equal(t, want, count)
+	}
+	sub := cluster.GetPubSub()
+	t.Cleanup(func() {
+		if sub.c != nil {
+			sub.Close()
+		}
+	})
+	receive := func(want PubSubEvent) {
+		t.Helper()
+		event, err := sub.Receive()
+		require.NoError(t, err)
+		require.Equal(t, want, event)
+		require.Equal(t, want.PubSubKind(), event.PubSubKind())
+	}
+	ack := func(action, channel string, count int) {
+		t.Helper()
+		receive(Subscribe{Action: action, Channel: channel, Count: count})
+	}
+
+	require.NoError(t, sub.SSubscribe(first, second))
+	ack("ssubscribe", first, 1)
+	ack("ssubscribe", second, 2)
+	publish(1)
+	receive(PubSubMsg{Channel: first, Data: []byte(payload)})
+	require.NoError(t, sub.SUnsubscribe(second))
+	ack("sunsubscribe", second, 1)
+	require.NoError(t, sub.SUnsubscribe())
+	ack("sunsubscribe", first, 0)
+	publish(0)
+
+	// Close with live subscriptions and an unread message. The same socket
+	// must be usable for ordinary commands when borrowed again.
+	require.NoError(t, sub.SSubscribe(first))
+	ack("ssubscribe", first, 1)
+	require.NoError(t, sub.Subscribe(second))
+	ack("subscribe", second, 1)
+	publish(1)
+	conn := sub.c.(*clusterConn)
+	previous := conn.rc.(*activeConn).pc.c
+	sub.Close()
+	sub = PubSubConn{}
+
+	query := cluster.GetQuery()
+	t.Cleanup(query.Close)
+	require.NoError(t, query.Bind(first))
+	require.Same(t, previous, query.c.(*clusterConn).rc.(*activeConn).pc.c)
+	pong, _, err := query.Cmd("PING").Get[string]()
+	require.NoError(t, err)
+	require.Equal(t, "PONG", pong)
+	publish(0)
 }
 
 func testClusterQueries(t *testing.T, ports []string) {
@@ -816,7 +886,7 @@ func runStreamCommands(t *testing.T, c *Cluster) {
 	cursor.ID = ">"
 	batches, err = reader.ReadGroupWithContext(ctx, "workers", "worker-1", 0, 0, cursor)
 	require.NoError(t, err)
-	require.Equal(t, []StreamRes{{Name: key, Messages: []StreamMsg{
+	require.Equal(t, []StreamBatch{{Name: key, Messages: []StreamMsg{
 		{ID: id, Fields: []T2[string, []byte]{{V0: "name", V1: []byte("order")}}},
 	}}}, batches)
 	acknowledged, err := reader.Ack(key, "workers", id)

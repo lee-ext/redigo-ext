@@ -44,12 +44,12 @@ func TestStream(t *testing.T) {
 	defer cancel()
 	batches, err := stream.ReadWithContext(ctx, 1, 0, redigox.StreamCursor{Key: key, ID: "0"})
 	require.NoError(t, err)
-	require.Equal(t, []redigox.StreamRes{{Name: key, Messages: messages}}, batches)
+	require.Equal(t, []redigox.StreamBatch{{Name: key, Messages: messages}}, batches)
 
 	batches, err = stream.ReadGroupWithContext(ctx, group, "worker-1", 1, 0,
 		redigox.StreamCursor{Key: key, ID: ">"})
 	require.NoError(t, err)
-	require.Equal(t, []redigox.StreamRes{{Name: key, Messages: messages}}, batches)
+	require.Equal(t, []redigox.StreamBatch{{Name: key, Messages: messages}}, batches)
 	count, err := stream.Ack(key, group, id)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, count)

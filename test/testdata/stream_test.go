@@ -98,7 +98,7 @@ func TestStreamConn(t *testing.T) {
 
 	batches, err := stream.Read(0, 0, StreamCursor{Key: key, ID: "0"})
 	require.NoError(t, err)
-	require.Equal(t, []StreamRes{{Name: key, Messages: want}}, batches)
+	require.Equal(t, []StreamBatch{{Name: key, Messages: want}}, batches)
 
 	batches, err = stream.ReadWithContext(ctx, 0, 20*time.Millisecond,
 		StreamCursor{Key: key, ID: id})
@@ -115,5 +115,5 @@ func TestStreamConn(t *testing.T) {
 	batches, err = stream.ReadGroupWithContext(ctx, "workers", "worker-1", 0, 0,
 		StreamCursor{Key: key, ID: "0"})
 	require.NoError(t, err)
-	require.Equal(t, []StreamRes{{Name: key, Messages: []StreamMsg{{ID: id}}}}, batches)
+	require.Equal(t, []StreamBatch{{Name: key, Messages: []StreamMsg{{ID: id}}}}, batches)
 }

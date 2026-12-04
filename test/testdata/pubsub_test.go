@@ -39,6 +39,10 @@ func TestPubSubReceiveEvents(t *testing.T) {
 
 	event, err = sub.ReceiveWithContext(t.Context())
 	require.NoError(t, err)
-	require.Equal(t, PubSubMsg{Data: []byte("43"), patterned: true}, event)
-	require.Equal(t, "pmessage", event.PubSubKind())
+	require.Equal(t, PubSubMsg{Data: []byte("43")}, event)
+	require.Equal(t, "message", event.PubSubKind())
+
+	number, err := event.(PubSubMsg).Get[int64]()
+	require.NoError(t, err)
+	require.Equal(t, int64(43), number)
 }

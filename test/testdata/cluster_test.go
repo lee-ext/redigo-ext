@@ -769,7 +769,7 @@ func runPubSubCommands(t *testing.T, c *Cluster) {
 
 	_, err := commandOnBorrowed(c, "PUBLISH", "ev1", "a")
 	require.NoError(t, err)
-	receive(PubSubMsg{Channel: "ev1", Pattern: "ev*", Data: []byte("a"), patterned: true})
+	receive(PubSubMsg{Channel: "ev1", Pattern: "ev*", Data: []byte("a")})
 	_, err = commandOnBorrowed(c, "PUBLISH", "e1", "b")
 	require.NoError(t, err)
 	receive(PubSubMsg{Channel: "e1", Data: []byte("b")})

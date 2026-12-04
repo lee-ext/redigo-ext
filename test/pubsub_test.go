@@ -3,6 +3,7 @@ package test
 import (
 	"context"
 	"crypto/rand"
+	"strconv"
 	"testing"
 	"time"
 
@@ -48,16 +49,21 @@ func TestPubSub(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, redigox.PubSubMsg{Channel: channel, Data: directPayload}, msg)
 	require.Equal(t, "message", msg.PubSubKind())
+	data, err := msg.(redigox.PubSubMsg).Get[[]byte]()
+	require.NoError(t, err)
+	require.Equal(t, directPayload, data)
+
 	patternPayload := []byte("created")
 	publish(patternChannel, patternPayload, 1)
 	msg, err = sub.ReceiveWithContext(ctx)
 	require.NoError(t, err)
-	require.IsType(t, redigox.PubSubMsg{}, msg)
-	patternMsg := msg.(redigox.PubSubMsg)
-	require.Equal(t, "pmessage", patternMsg.PubSubKind())
-	require.Equal(t, patternChannel, patternMsg.Channel)
-	require.Equal(t, pattern, patternMsg.Pattern)
-	require.Equal(t, patternPayload, patternMsg.Data)
+	require.Equal(t, redigox.PubSubMsg{Channel: patternChannel, Pattern: pattern, Data: patternPayload}, msg)
+	require.Equal(t, "message", msg.PubSubKind())
+	text, err := msg.(redigox.PubSubMsg).Get[string]()
+	require.NoError(t, err)
+	require.Equal(t, "created", text)
+	_, err = msg.(redigox.PubSubMsg).Get[int64]()
+	require.ErrorIs(t, err, strconv.ErrSyntax)
 
 	require.NoError(t, sub.Ping("ready"))
 	receive(redigox.PubSubPong{Data: "ready"})

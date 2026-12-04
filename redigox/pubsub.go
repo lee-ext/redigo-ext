@@ -29,7 +29,7 @@ type PubSubConn struct {
 func (p PubSubConn) Close() { closeConn(p.c) }
 
 // PubSubEvent is a published message, subscription confirmation, or ping reply.
-// PubSubKind returns the Redis event name.
+// PubSubKind returns the event kind.
 type PubSubEvent interface {
 	PubSubKind() string
 }
@@ -39,16 +39,14 @@ type PubSubMsg struct {
 	Channel string
 	Pattern string
 	Data    []byte
-
-	patterned bool
 }
 
-// PubSubKind returns "message" or "pmessage".
-func (m PubSubMsg) PubSubKind() string {
-	if m.patterned || m.Pattern != "" {
-		return "pmessage"
-	}
-	return "message"
+// PubSubKind returns "message".
+func (PubSubMsg) PubSubKind() string { return "message" }
+
+// Get converts the message payload to T.
+func (m PubSubMsg) Get[T RedisType]() (T, error) {
+	return convFunc[T]()(m.Data)
 }
 
 // Subscribe reports a subscription change and the remaining subscription count.
@@ -153,7 +151,7 @@ func decodePubSubEvent(reply any) (PubSubEvent, error) {
 		_, err = scanReply(fields, &message.Channel, &message.Data)
 		event = message
 	case "pmessage":
-		message := PubSubMsg{patterned: true}
+		var message PubSubMsg
 		_, err = scanReply(fields, &message.Pattern, &message.Channel, &message.Data)
 		event = message
 	case "subscribe", "psubscribe", "unsubscribe", "punsubscribe":

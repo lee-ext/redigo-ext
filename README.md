@@ -83,7 +83,7 @@ for _, key := range keys {
 
 ## Pub/Sub
 
-Keep a dedicated connection for subscriptions and publish on a separate connection. `Receive()` and `ReceiveWithContext(ctx)` each return the next event, which can be a `PubSubMsg`, `Subscribe`, or `PubSubPong`. Use `event.PubSubKind()` for the Redis event name. [Redis Pub/Sub](https://redis.io/docs/latest/develop/pubsub/)
+Keep a dedicated connection for subscriptions and publish on a separate connection. `Receive()` and `ReceiveWithContext(ctx)` each return a `PubSubMsg`, `Subscribe`, or `PubSubPong`. Both direct and pattern messages report `"message"` from `PubSubKind()`. Use `PubSubMsg.Get[T]()` to convert the payload, or read `Data` for the original bytes. [Redis Pub/Sub](https://redis.io/docs/latest/develop/pubsub/)
 
 ```go
 sub := pool.GetPubSub()
@@ -101,7 +101,12 @@ for {
 	}
 	switch event := event.(type) {
 	case redigox.PubSubMsg:
-		fmt.Println(event.Channel, string(event.Data))
+		payload, err := event.Get[string]()
+		if err != nil {
+			log.Print(err)
+			return
+		}
+		fmt.Println(event.Channel, payload)
 	case redigox.Subscribe:
 		fmt.Println(event.PubSubKind(), event.Channel)
 	case redigox.PubSubPong:

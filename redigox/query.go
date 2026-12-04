@@ -1,23 +1,15 @@
 package redigox
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // QueryConn adds typed queries and pipelines to a single connection.
 type QueryConn struct {
-	c Conn
-}
-
-// WrapQueryConn returns a QueryConn backed by conn. Closing it closes conn.
-func WrapQueryConn(conn Conn) QueryConn {
-	return QueryConn{c: conn}
-}
-
-// Raw returns the underlying connection. It has the same lifetime as the QueryConn.
-func (q QueryConn) Raw() Conn {
-	return q.c
+	c connWithContext
 }
 
 // Close closes or returns the underlying connection. A pooled connection
@@ -41,12 +33,52 @@ type Result struct {
 	isOk  bool
 }
 
+// Err returns the command error, if any.
+func (r Result) Err() error {
+	_, err := r.reply()
+	return err
+}
+
 // Cmd executes the command and returns its reply for typed queries.
+// A cluster connection follows redirects while establishing its initial binding.
 func (q QueryConn) Cmd(command string, args ...any) Result {
 	if q.c == nil {
 		return Result{value: errNoConn}
 	}
+	if c, ok := q.c.(*clusterConn); ok && c.unbound() {
+		retry := retryConn{c: c, maxAttempts: 4, tryAgainDelay: 25 * time.Millisecond}
+		return receivedResult(retry.do(command, args...))
+	}
 	return receivedResult(q.c.Do(command, args...))
+}
+
+// CmdWithContext executes the command with cancellation.
+func (q QueryConn) CmdWithContext(ctx context.Context, command string, args ...any) Result {
+	if q.c == nil {
+		return Result{value: errNoConn}
+	}
+	if err := ctx.Err(); err != nil {
+		return Result{value: err}
+	}
+	return receivedResult(q.c.DoContext(ctx, command, args...))
+}
+
+var errNotClusterConn = errors.New("redigox: not a cluster connection")
+
+// Bind selects the cluster node for keys in a pipeline or transaction.
+func (q QueryConn) Bind(keys ...string) error {
+	if c, ok := q.c.(*clusterConn); ok {
+		return c.bindKeys(keys...)
+	}
+	return errNotClusterConn
+}
+
+// ReadOnly opts into reading from a replica before binding a cluster connection.
+func (q QueryConn) ReadOnly() error {
+	if c, ok := q.c.(*clusterConn); ok {
+		return c.setReadOnly()
+	}
+	return errNotClusterConn
 }
 
 // Send writes a command to the connection's output buffer.
@@ -73,6 +105,17 @@ func (q QueryConn) Receive() Result {
 	return receivedResult(q.c.Receive())
 }
 
+// ReceiveWithContext reads the next reply with cancellation.
+func (q QueryConn) ReceiveWithContext(ctx context.Context) Result {
+	if q.c == nil {
+		return Result{value: errNoConn}
+	}
+	if err := ctx.Err(); err != nil {
+		return Result{value: err}
+	}
+	return receivedResult(q.c.ReceiveContext(ctx))
+}
+
 func receivedResult(reply any, err error) Result {
 	if err != nil {
 		return Result{value: err}
@@ -95,7 +138,7 @@ func (r Result) arrayReply() ([]any, bool, error) {
 	reply, err := r.reply()
 	var values []any
 	if err == nil {
-		values, err = Values(reply)
+		values, err = valuesReply(reply)
 	}
 	if errors.Is(err, ErrNil) {
 		return nil, false, nil
@@ -113,19 +156,19 @@ func convFunc[T RedisType]() func(any) (T, error) {
 	var converter any
 	switch any(*new(T)).(type) {
 	case int32:
-		converter = Int32
+		converter = int32Reply
 	case int64:
-		converter = Int64
+		converter = int64Reply
 	case float64:
-		converter = Float64
+		converter = float64Reply
 	case bool:
-		converter = Bool
+		converter = boolReply
 	case string:
-		converter = String
+		converter = stringReply
 	case []byte:
-		converter = Bytes
+		converter = bytesReply
 	case GeoPos:
-		converter = Position
+		converter = positionReply
 	default:
 		panic("redigox: missing RedisType converter")
 	}
@@ -455,7 +498,7 @@ func (r Result) GetT2Slice[A, B RedisType]() ([]T2[T2[A, B], [2]bool], error) {
 	result := make([]R, len(values))
 	var errs []error
 	for i, value := range values {
-		items, err := Values(value)
+		items, err := valuesReply(value)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("redigox: tuple row %d: %w", i, err))
 			continue
@@ -499,7 +542,7 @@ func (r Result) GetT3Slice[A, B, C RedisType]() ([]T2[T3[A, B, C], [3]bool], err
 	result := make([]R, len(values))
 	var errs []error
 	for i, value := range values {
-		items, err := Values(value)
+		items, err := valuesReply(value)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("redigox: tuple row %d: %w", i, err))
 			continue
@@ -545,7 +588,7 @@ func (r Result) GetT4Slice[A, B, C, D RedisType]() ([]T2[T4[A, B, C, D], [4]bool
 	result := make([]R, len(values))
 	var errs []error
 	for i, value := range values {
-		items, err := Values(value)
+		items, err := valuesReply(value)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("redigox: tuple row %d: %w", i, err))
 			continue
@@ -582,20 +625,20 @@ type GeoPos struct {
 	Lat float64
 }
 
-// Position decodes one [longitude, latitude] entry from a GEOPOS reply.
-func Position(reply any) (GeoPos, error) {
-	values, err := Values(reply)
+// positionReply decodes one [longitude, latitude] entry from a GEOPOS reply.
+func positionReply(reply any) (GeoPos, error) {
+	values, err := valuesReply(reply)
 	if err != nil {
 		return GeoPos{}, err
 	}
 	if len(values) != 2 {
 		return GeoPos{}, fmt.Errorf("redigox: expected 2 position fields, got %d", len(values))
 	}
-	lng, err := Float64(values[0])
+	lng, err := float64Reply(values[0])
 	if err != nil {
 		return GeoPos{}, fmt.Errorf("redigox: longitude: %w", err)
 	}
-	lat, err := Float64(values[1])
+	lat, err := float64Reply(values[1])
 	if err != nil {
 		return GeoPos{}, fmt.Errorf("redigox: latitude: %w", err)
 	}

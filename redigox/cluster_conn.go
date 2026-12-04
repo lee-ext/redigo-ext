@@ -8,15 +8,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 )
 
-var _ ConnWithTimeout = (*ClusterConn)(nil)
-var _ ConnWithContext = (*ClusterConn)(nil)
+var _ connWithContext = (*clusterConn)(nil)
 
-// ClusterConn pins commands to one cluster node. Bind can select the node
+// clusterConn pins commands to one cluster node. Bind can select the node
 // explicitly before the first command. Close releases the connection.
-type ClusterConn struct {
+type clusterConn struct {
 	cluster   *Cluster // immutable
 	forceDial bool     // immutable
 
@@ -26,12 +24,12 @@ type ClusterConn struct {
 	readOnly  bool
 	boundAddr string
 	err       error
-	rc        Conn
+	rc        connWithContext
 }
 
-// RedirError is a cluster redirection error. It indicates that the redis node
+// redirError is a cluster redirection error. It indicates that the redis node
 // returned either a MOVED or an ASK error, as specified by the Type field.
-type RedirError struct {
+type redirError struct {
 	// Type indicates if the redirection is a MOVED or an ASK.
 	Type string
 	// NewSlot is the slot number of the redirection.
@@ -42,9 +40,9 @@ type RedirError struct {
 	raw string
 }
 
-// Error returns the error message of a RedirError. This is the message as
+// Error returns the error message of a redirError. This is the message as
 // received from redis.
-func (e *RedirError) Error() string {
+func (e *redirError) Error() string {
 	return e.raw
 }
 
@@ -57,10 +55,10 @@ func isRedisErr(err error, typ string) bool {
 	return len(parts) > 0 && parts[0] == typ
 }
 
-// IsTryAgain returns true if the error is a redis cluster error of type
+// isTryAgain returns true if the error is a redis cluster error of type
 // TRYAGAIN, meaning that the command is valid, but the cluster is in an
 // unstable state and it can't complete the request at the moment.
-func IsTryAgain(err error) bool {
+func isTryAgain(err error) bool {
 	return isRedisErr(err, "TRYAGAIN")
 }
 
@@ -70,9 +68,9 @@ func IsCrossSlot(err error) bool {
 	return isRedisErr(err, "CROSSSLOT")
 }
 
-// ParseRedir parses err into a RedirError. If err is not a MOVED or ASK error
+// parseRedir parses err into a redirError. If err is not a MOVED or ASK error
 // or if it is nil, it returns nil.
-func ParseRedir(err error) *RedirError {
+func parseRedir(err error) *redirError {
 	var re Error
 	if !errors.As(err, &re) {
 		return nil
@@ -85,7 +83,7 @@ func ParseRedir(err error) *RedirError {
 	if err != nil || slot < 0 || slot >= HashSlots {
 		return nil
 	}
-	return &RedirError{
+	return &redirError{
 		Type:    parts[0],
 		NewSlot: slot,
 		Addr:    parts[2],
@@ -97,7 +95,7 @@ func ParseRedir(err error) *RedirError {
 // random node if slot is -1, iff the connection is not broken and is not
 // already bound. It returns the redis conn, true if it successfully bound to
 // this slot, or any error.
-func (c *ClusterConn) bind(slot int) (Conn, bool, error) {
+func (c *clusterConn) bind(slot int) (connWithContext, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.err != nil || c.rc != nil {
@@ -109,6 +107,12 @@ func (c *ClusterConn) bind(slot int) (Conn, bool, error) {
 	}
 	c.rc, c.boundAddr = conn, addr
 	return conn, true, nil
+}
+
+func (c *clusterConn) unbound() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.rc == nil && c.err == nil
 }
 
 func cmdSlot(cmd string, args []any) int {
@@ -158,7 +162,7 @@ func scriptHasKeys(count any) bool {
 // returned and the connection is not bound.  If the connection is already
 // bound, an error is returned.  If no key is provided, it binds to a random
 // node.
-func (c *ClusterConn) Bind(keys ...string) error {
+func (c *clusterConn) bindKeys(keys ...string) error {
 	slot := -1
 	for _, k := range keys {
 		ks := Slot(k)
@@ -189,7 +193,7 @@ func (c *ClusterConn) Bind(keys ...string) error {
 //
 // If the connection is already bound to a node, either via a call to Do, Send,
 // Receive or Bind, ReadOnly returns an error.
-func (c *ClusterConn) ReadOnly() error {
+func (c *clusterConn) setReadOnly() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -206,52 +210,36 @@ func (c *ClusterConn) ReadOnly() error {
 
 // Do sends a command to the server and returns the received reply.  If the
 // connection is not yet bound to a cluster node, it will be after this call,
-// based on the rules documented in the Conn type.
-func (c *ClusterConn) Do(cmd string, args ...any) (any, error) {
-	return c.DoWithTimeout(-1, cmd, args...)
+// based on the rules documented in the connection type.
+func (c *clusterConn) Do(cmd string, args ...any) (any, error) {
+	rc, err := c.bindCommand(cmdSlot(cmd, args), cmd, args)
+	if rc == nil || err != nil {
+		return nil, err
+	}
+	reply, err := rc.Do(cmd, args...)
+	c.observeMove(err)
+	return reply, err
 }
 
 // DoContext executes a command on the bound connection with cancellation.
-func (c *ClusterConn) DoContext(ctx context.Context, cmd string, args ...any) (any, error) {
+func (c *clusterConn) DoContext(ctx context.Context, cmd string, args ...any) (any, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	return c.doContext(ctx, cmdSlot(cmd, args), cmd, args...)
 }
 
-func (c *ClusterConn) doContext(ctx context.Context, slot int, cmd string, args ...any) (any, error) {
+func (c *clusterConn) doContext(ctx context.Context, slot int, cmd string, args ...any) (any, error) {
 	rc, err := c.bindCommand(slot, cmd, args)
 	if rc == nil || err != nil {
 		return nil, err
 	}
-	reply, err := DoContext(rc, ctx, cmd, args...)
+	reply, err := rc.DoContext(ctx, cmd, args...)
 	c.observeMove(err)
 	return reply, err
 }
 
-// DoWithTimeout sends a command to the server and returns the received reply.
-// If the connection is not yet bound to a cluster node, it will be after this
-// call, based on the rules documented in the Conn type.
-//
-// The timeout overrides the read timeout set when dialing the connection (in
-// the DialOptions of the Cluster).
-func (c *ClusterConn) DoWithTimeout(timeout time.Duration, cmd string, args ...any) (v any, err error) {
-	rc, err := c.bindCommand(cmdSlot(cmd, args), cmd, args)
-	if rc == nil || err != nil {
-		return nil, err
-	}
-	if timeout < 0 {
-		v, err = rc.Do(cmd, args...)
-	} else if rcwt, ok := rc.(ConnWithTimeout); ok {
-		v, err = rcwt.DoWithTimeout(timeout, cmd, args...)
-	} else {
-		return nil, errors.New("redigox: cluster connection does not support ConnWithTimeout")
-	}
-	c.observeMove(err)
-	return v, err
-}
-
-func (c *ClusterConn) bindCommand(slot int, cmd string, args []any) (Conn, error) {
+func (c *clusterConn) bindCommand(slot int, cmd string, args []any) (connWithContext, error) {
 	// The blank command is a special Redigo command that flushes the
 	// output buffer and receives all pending replies. This is used, for example,
 	// when returning a Redis connection back to the pool. If we receive the
@@ -270,8 +258,8 @@ func (c *ClusterConn) bindCommand(slot int, cmd string, args []any) (Conn, error
 
 // Send writes the command to the client's output buffer. If the connection is
 // not yet bound to a cluster node, it will be after this call, based on the
-// rules documented in the Conn type.
-func (c *ClusterConn) Send(cmd string, args ...any) error {
+// rules documented in the connection type.
+func (c *clusterConn) Send(cmd string, args ...any) error {
 	rc, _, err := c.bind(cmdSlot(cmd, args))
 	if err != nil {
 		return err
@@ -281,13 +269,19 @@ func (c *ClusterConn) Send(cmd string, args ...any) error {
 
 // Receive receives a single reply from the server. If the connection is not
 // yet bound to a cluster node, it will be after this call, based on the rules
-// documented in the Conn type.
-func (c *ClusterConn) Receive() (any, error) {
-	return c.ReceiveWithTimeout(-1)
+// documented in the connection type.
+func (c *clusterConn) Receive() (any, error) {
+	rc, _, err := c.bind(-1)
+	if err != nil {
+		return nil, err
+	}
+	reply, err := rc.Receive()
+	c.observeMove(err)
+	return reply, err
 }
 
 // ReceiveContext receives one reply from the bound connection with cancellation.
-func (c *ClusterConn) ReceiveContext(ctx context.Context) (any, error) {
+func (c *clusterConn) ReceiveContext(ctx context.Context) (any, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -295,35 +289,13 @@ func (c *ClusterConn) ReceiveContext(ctx context.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	reply, err := ReceiveContext(rc, ctx)
+	reply, err := rc.ReceiveContext(ctx)
 	c.observeMove(err)
 	return reply, err
 }
 
-// ReceiveWithTimeout receives a single reply from the Redis server.  If the
-// connection is not yet bound to a cluster node, it will be after this call,
-// based on the rules documented in the Conn type.
-//
-// The timeout overrides the read timeout set when dialing the connection (in
-// the DialOptions of the Cluster).
-func (c *ClusterConn) ReceiveWithTimeout(timeout time.Duration) (v any, err error) {
-	rc, _, err := c.bind(-1)
-	if err != nil {
-		return nil, err
-	}
-	if timeout < 0 {
-		v, err = rc.Receive()
-	} else if rcwt, ok := rc.(ConnWithTimeout); ok {
-		v, err = rcwt.ReceiveWithTimeout(timeout)
-	} else {
-		return nil, errors.New("redigox: cluster connection does not support ConnWithTimeout")
-	}
-	c.observeMove(err)
-	return v, err
-}
-
-func (c *ClusterConn) observeMove(err error) {
-	if redirect := ParseRedir(err); redirect != nil && redirect.Type == "MOVED" {
+func (c *clusterConn) observeMove(err error) {
+	if redirect := parseRedir(err); redirect != nil && redirect.Type == "MOVED" {
 		c.mu.Lock()
 		redirect.Addr = redirectAddress(redirect.Addr, c.boundAddr)
 		c.mu.Unlock()
@@ -342,7 +314,7 @@ func redirectAddress(addr, source string) string {
 }
 
 // Flush flushes the output buffer to the server.
-func (c *ClusterConn) Flush() error {
+func (c *clusterConn) Flush() error {
 	c.mu.Lock()
 	err := c.err
 	if err == nil && c.rc != nil {
@@ -354,7 +326,7 @@ func (c *ClusterConn) Flush() error {
 
 // Err returns a non-nil value if the connection is broken. Applications
 // should close broken connections.
-func (c *ClusterConn) Err() error {
+func (c *clusterConn) Err() error {
 	c.mu.Lock()
 	err := c.err
 	if err == nil && c.rc != nil {
@@ -365,7 +337,7 @@ func (c *ClusterConn) Err() error {
 }
 
 // Close closes the connection.
-func (c *ClusterConn) Close() error {
+func (c *clusterConn) Close() error {
 	c.mu.Lock()
 	err := c.err
 	if err == nil {
@@ -376,7 +348,7 @@ func (c *ClusterConn) Close() error {
 	return err
 }
 
-func (c *ClusterConn) closeLocked() error {
+func (c *clusterConn) closeLocked() error {
 	if c.rc == nil {
 		return nil
 	}
@@ -388,7 +360,7 @@ func (c *ClusterConn) closeLocked() error {
 	return c.rc.Close()
 }
 
-func discardConn(conn Conn) error {
+func discardConn(conn connWithContext) error {
 	if active, ok := conn.(*activeConn); ok {
 		pc := active.pc
 		if pc == nil {

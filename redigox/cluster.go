@@ -98,19 +98,6 @@ func DialCluster(startupNodes []string, options ...DialOption) (*Cluster, error)
 	return cluster, nil
 }
 
-// Do executes one command and releases the borrowed connection. It follows
-// MOVED and ASK redirects and retries TRYAGAIN replies. Use GetQuery for operations
-// that must share a connection, such as transactions and pipelines.
-func (c *Cluster) Do(command string, args ...any) (any, error) {
-	conn := &retryConn{
-		c:             c.newConn(false),
-		maxAttempts:   4,
-		tryAgainDelay: 25 * time.Millisecond,
-	}
-	defer func() { reportError(conn.Close()) }()
-	return conn.Do(command, args...)
-}
-
 // Refresh updates the cluster's internal mapping of hash slots to redis node.
 // It calls CLUSTER SLOTS on each known node until one of them succeeds.
 //
@@ -221,7 +208,7 @@ func (c *Cluster) refreshNodes() []string {
 
 // needsRefresh handles automatic update of the mapping, either because no node
 // was found for the slot, or because a MOVED error was received.
-func (c *Cluster) needsRefresh(re *RedirError) {
+func (c *Cluster) needsRefresh(re *redirError) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.err != nil {
@@ -267,7 +254,7 @@ func (c *Cluster) getClusterSlots(addr string) ([]slotMapping, error) {
 	if err != nil {
 		return nil, err
 	}
-	vals, err := Values(reply)
+	vals, err := valuesReply(reply)
 	if err != nil {
 		return nil, err
 	}
@@ -278,13 +265,13 @@ func (c *Cluster) getClusterSlots(addr string) ([]slotMapping, error) {
 	host, _, hostErr := net.SplitHostPort(addr)
 	m := make([]slotMapping, 0, len(vals))
 	for _, rawRange := range vals {
-		slotRange, err := Values(rawRange)
+		slotRange, err := valuesReply(rawRange)
 		if err != nil {
 			return nil, err
 		}
 
 		var start, end int
-		slotRange, err = Scan(slotRange, &start, &end)
+		slotRange, err = scanReply(slotRange, &start, &end)
 		if err != nil {
 			return nil, err
 		}
@@ -294,14 +281,14 @@ func (c *Cluster) getClusterSlots(addr string) ([]slotMapping, error) {
 
 		sm := slotMapping{start: start, end: end}
 		for _, rawNode := range slotRange {
-			node, err := Values(rawNode)
+			node, err := valuesReply(rawNode)
 			if err != nil {
 				return nil, err
 			}
 
 			var nodeHost string
 			var port int
-			if _, err = Scan(node, &nodeHost, &port); err != nil {
+			if _, err = scanReply(node, &nodeHost, &port); err != nil {
 				return nil, err
 			}
 			if port < 1 || port > 65535 {
@@ -322,7 +309,7 @@ func (c *Cluster) getClusterSlots(addr string) ([]slotMapping, error) {
 	return m, nil
 }
 
-func (c *Cluster) getConnForAddr(addr string, forceDial bool) (Conn, error) {
+func (c *Cluster) getConnForAddr(addr string, forceDial bool) (connWithContext, error) {
 	c.mu.RLock()
 	p, err := c.pools[addr], c.err
 	c.mu.RUnlock()
@@ -330,7 +317,7 @@ func (c *Cluster) getConnForAddr(addr string, forceDial bool) (Conn, error) {
 		return nil, err
 	}
 	if c.CreatePool == nil || forceDial {
-		return Dial("tcp", addr, c.DialOptions...)
+		return dialContext(context.Background(), "tcp", addr, c.DialOptions...)
 	}
 	if p != nil {
 		return c.getFromPool(p)
@@ -364,7 +351,7 @@ func (c *Cluster) getConnForAddr(addr string, forceDial bool) (Conn, error) {
 	return c.getFromPool(p)
 }
 
-func (c *Cluster) getFromPool(p *Pool) (Conn, error) {
+func (c *Cluster) getFromPool(p *Pool) (connWithContext, error) {
 	ctx := context.Background()
 	if c.PoolWaitTime > 0 {
 		var cancel context.CancelFunc
@@ -384,7 +371,7 @@ func (c *Cluster) getFromPool(p *Pool) (Conn, error) {
 
 var errNoNodeForSlot = errors.New("redigox: cluster no node for slot")
 
-func (c *Cluster) getConnForSlot(slot int, forceDial, readOnly bool) (Conn, string, error) {
+func (c *Cluster) getConnForSlot(slot int, forceDial, readOnly bool) (connWithContext, string, error) {
 	c.mu.RLock()
 	addrs := c.mapping[slot]
 	c.mu.RUnlock()
@@ -409,7 +396,7 @@ func (c *Cluster) getConnForSlot(slot int, forceDial, readOnly bool) (Conn, stri
 	return conn, addr, err
 }
 
-func (c *Cluster) getNodeConn(addr string, forceDial, readOnly bool) (Conn, error) {
+func (c *Cluster) getNodeConn(addr string, forceDial, readOnly bool) (connWithContext, error) {
 	conn, err := c.getConnForAddr(addr, forceDial)
 	if err != nil || !readOnly {
 		return conn, err
@@ -421,7 +408,7 @@ func (c *Cluster) getNodeConn(addr string, forceDial, readOnly bool) (Conn, erro
 	return conn, nil
 }
 
-func (c *Cluster) getRandomConn(forceDial, readOnly bool) (Conn, string, error) {
+func (c *Cluster) getRandomConn(forceDial, readOnly bool) (connWithContext, string, error) {
 	addrs := c.getNodeAddrs(readOnly)
 
 	failures := []error{errors.New("redigox: cluster failed to get a connection")}
@@ -436,7 +423,7 @@ func (c *Cluster) getRandomConn(forceDial, readOnly bool) (Conn, string, error) 
 	return nil, "", errors.Join(failures...)
 }
 
-func (c *Cluster) getConn(preferredSlot int, forceDial, readOnly bool) (conn Conn, addr string, err error) {
+func (c *Cluster) getConn(preferredSlot int, forceDial, readOnly bool) (conn connWithContext, addr string, err error) {
 	if preferredSlot >= 0 {
 		conn, addr, err = c.getConnForSlot(preferredSlot, forceDial, readOnly)
 		if err == errNoNodeForSlot {
@@ -488,29 +475,29 @@ func (c *Cluster) Dial() (QueryConn, error) {
 	if conn.err != nil {
 		return QueryConn{}, conn.err
 	}
-	return WrapQueryConn(conn), nil
+	return QueryConn{c: conn}, nil
 }
 
 // GetQuery returns a query connection that pins commands to a single node.
-// Close it after use. Raw returns its underlying *ClusterConn.
+// Close it after use.
 func (c *Cluster) GetQuery() QueryConn {
-	return WrapQueryConn(c.newConn(false))
+	return QueryConn{c: c.newConn(false)}
 }
 
 // GetPubSub gets a subscription connection pinned to one node. Close it after use.
 func (c *Cluster) GetPubSub() PubSubConn {
-	return WrapPubSubConn(c.newConn(false))
+	return PubSubConn{c: c.newConn(false)}
 }
 
 // GetStream gets a stream connection pinned to one node. Close it after use.
 func (c *Cluster) GetStream() StreamConn {
-	return WrapStreamConn(c.newConn(false))
+	return StreamConn{c: c.newConn(false)}
 }
 
-func (c *Cluster) newConn(forceDial bool) *ClusterConn {
+func (c *Cluster) newConn(forceDial bool) *clusterConn {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return &ClusterConn{
+	return &clusterConn{
 		cluster:   c,
 		forceDial: forceDial,
 		err:       c.err,

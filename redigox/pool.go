@@ -27,11 +27,6 @@ import (
 	"time"
 )
 
-var (
-	_ ConnWithTimeout = (*activeConn)(nil)
-	_ ConnWithTimeout = (*errorConn)(nil)
-)
-
 var nowFunc = time.Now // for testing
 
 // ErrPoolExhausted is returned from a pool connection method (Do, Send,
@@ -45,98 +40,27 @@ var (
 
 // Pool maintains a pool of connections. Borrow a connection with GetQuery,
 // GetPubSub, or GetStream and call Close to return it to the pool.
-//
-// The following example shows how to use a pool in a web application. The
-// application creates a pool at application startup and makes it available to
-// request handlers using a package level variable. The pool configuration used
-// here is an example, not a recommendation.
-//
-//	func newPool(addr string) *redigox.Pool {
-//	  return &redigox.Pool{
-//	    MaxIdle: 3,
-//	    IdleTimeout: 240 * time.Second,
-//	    // Dial or DialContext must be set. When both are set, DialContext takes precedence over Dial.
-//	    Dial: func () (redigox.Conn, error) { return redigox.Dial("tcp", addr) },
-//	  }
-//	}
-//
-//	var (
-//	  pool *redigox.Pool
-//	  redisServer = flag.String("redisServer", ":6379", "")
-//	)
-//
-//	func main() {
-//	  flag.Parse()
-//	  pool = newPool(*redisServer)
-//	  ...
-//	}
-//
-// A request handler gets a connection from the pool and closes the connection
-// when the handler is done:
-//
-//	func serveHome(w http.ResponseWriter, r *http.Request) {
-//	    conn := pool.GetQuery()
-//	    defer conn.Close()
-//	    ...
-//	}
-//
-// Use the Dial function to authenticate connections with the AUTH command or
-// select a database with the SELECT command:
-//
-//	pool := &redigox.Pool{
-//	  // Other pool configuration not shown in this example.
-//	  Dial: func () (redigox.Conn, error) {
-//	    c, err := redigox.Dial("tcp", server)
-//	    if err != nil {
-//	      return nil, err
-//	    }
-//	    if _, err := c.Do("AUTH", password); err != nil {
-//	      c.Close()
-//	      return nil, err
-//	    }
-//	    if _, err := c.Do("SELECT", db); err != nil {
-//	      c.Close()
-//	      return nil, err
-//	    }
-//	    return c, nil
-//	  },
-//	}
-//
-// Use the TestOnBorrow function to check the health of an idle connection
-// before the connection is returned to the application. This example PINGs
-// connections that have been idle more than a minute:
-//
-//	pool := &redigox.Pool{
-//	  // Other pool configuration not shown in this example.
-//	  TestOnBorrow: func(c redigox.Conn, t time.Time) error {
-//	    if time.Since(t) < time.Minute {
-//	      return nil
-//	    }
-//	    _, err := c.Do("PING")
-//	    return err
-//	  },
-//	}
 type Pool struct {
-	// Dial is an application supplied function for creating and configuring a
+	// dialFn is an internal function for creating and configuring a
 	// connection.
 	//
-	// The connection returned from Dial must not be in a special state
+	// The connection returned from dialFn must not be in a special state
 	// (subscribed to pubsub channel, transaction started, ...).
-	Dial func() (Conn, error)
+	dialFn func() (connWithContext, error)
 
-	// DialContext is an application supplied function for creating and configuring a
+	// dialContextFn is an internal function for creating and configuring a
 	// connection with the given context.
 	//
-	// The connection returned from DialContext must not be in a special state
+	// The connection returned from dialContextFn must not be in a special state
 	// (subscribed to pubsub channel, transaction started, ...).
-	DialContext func(ctx context.Context) (Conn, error)
+	dialContextFn func(ctx context.Context) (connWithContext, error)
 
 	// TestOnBorrow is an optional application supplied function for checking
 	// the health of an idle connection before the connection is used again by
 	// the application. Argument lastUsed is the time when the connection was returned
 	// to the pool. If the function returns an error, then the connection is
 	// closed.
-	TestOnBorrow func(c Conn, lastUsed time.Time) error
+	TestOnBorrow func(c QueryConn, lastUsed time.Time) error
 
 	// TestOnBorrowContext is an optional application supplied function
 	// for checking the health of an idle connection with the given context
@@ -144,7 +68,7 @@ type Pool struct {
 	// Argument lastUsed is the time when the connection was returned
 	// to the pool. If the function returns an error, then the connection is
 	// closed.
-	TestOnBorrowContext func(ctx context.Context, c Conn, lastUsed time.Time) error
+	TestOnBorrowContext func(ctx context.Context, c QueryConn, lastUsed time.Time) error
 
 	// Maximum number of idle connections in the pool.
 	MaxIdle int
@@ -198,47 +122,29 @@ func newDialPool(network, address string, options ...DialOption) *Pool {
 	return &Pool{
 		MaxIdle:     2,
 		IdleTimeout: time.Minute,
-		DialContext: func(ctx context.Context) (Conn, error) {
-			return DialContext(ctx, network, address, options...)
+		dialContextFn: func(ctx context.Context) (connWithContext, error) {
+			return dialContext(ctx, network, address, options...)
 		},
 	}
-}
-
-// Do borrows a connection, executes one command, and returns the connection
-// to the pool. Use GetQuery for operations that must share a connection.
-func (p *Pool) Do(command string, args ...any) (any, error) {
-	conn, err := p.getContext(context.Background())
-	if err != nil {
-		return nil, err
-	}
-	defer closeConn(conn)
-	return conn.Do(command, args...)
-}
-
-// NewPool creates a new pool.
-//
-// Deprecated: Initialize the Pool directly as shown in the example.
-func NewPool(newFn func() (Conn, error), maxIdle int) *Pool {
-	return &Pool{Dial: newFn, MaxIdle: maxIdle}
 }
 
 // GetQuery borrows a query connection. The application must close it after use.
 // If borrowing fails, queries and pipelines return the underlying error.
 func (p *Pool) GetQuery() QueryConn {
-	return WrapQueryConn(p.borrowConn())
+	return QueryConn{c: p.borrowConn()}
 }
 
 // GetPubSub borrows a dedicated subscription connection. Close it after use.
 func (p *Pool) GetPubSub() PubSubConn {
-	return WrapPubSubConn(p.borrowConn())
+	return PubSubConn{c: p.borrowConn()}
 }
 
 // GetStream borrows a dedicated stream connection. Close it after use.
 func (p *Pool) GetStream() StreamConn {
-	return WrapStreamConn(p.borrowConn())
+	return StreamConn{c: p.borrowConn()}
 }
 
-func (p *Pool) borrowConn() Conn {
+func (p *Pool) borrowConn() connWithContext {
 	conn, err := p.getContext(context.Background())
 	if err != nil {
 		return errorConn{err}
@@ -257,12 +163,12 @@ func (p *Pool) borrowConn() Conn {
 func (p *Pool) GetQueryWithContext(ctx context.Context) (QueryConn, error) {
 	conn, err := p.getContext(ctx)
 	if err != nil {
-		return WrapQueryConn(errorConn{err}), err
+		return QueryConn{c: errorConn{err}}, err
 	}
-	return WrapQueryConn(conn), nil
+	return QueryConn{c: conn}, nil
 }
 
-func (p *Pool) getContext(ctx context.Context) (Conn, error) {
+func (p *Pool) getContext(ctx context.Context) (connWithContext, error) {
 	// Wait until there is a vacant connection in the pool.
 	waited, err := p.waitVacantConn(ctx)
 	if err != nil {
@@ -294,8 +200,8 @@ func (p *Pool) getContext(ctx context.Context) (Conn, error) {
 		pc := p.idle.front
 		p.idle.popFront()
 		p.mu.Unlock()
-		if (p.TestOnBorrow == nil || p.TestOnBorrow(pc.c, pc.t) == nil) &&
-			(p.TestOnBorrowContext == nil || p.TestOnBorrowContext(ctx, pc.c, pc.t) == nil) &&
+		if (p.TestOnBorrow == nil || p.TestOnBorrow(QueryConn{c: pc.c}, pc.t) == nil) &&
+			(p.TestOnBorrowContext == nil || p.TestOnBorrowContext(ctx, QueryConn{c: pc.c}, pc.t) == nil) &&
 			(p.MaxConnLifetime == 0 || nowFunc().Sub(pc.created) < p.MaxConnLifetime) {
 			return &activeConn{p: p, pc: pc}, nil
 		}
@@ -457,12 +363,12 @@ func (p *Pool) waitVacantConn(ctx context.Context) (waited time.Duration, err er
 	return 0, nil
 }
 
-func (p *Pool) dial(ctx context.Context) (Conn, error) {
-	if p.DialContext != nil {
-		return p.DialContext(ctx)
+func (p *Pool) dial(ctx context.Context) (connWithContext, error) {
+	if p.dialContextFn != nil {
+		return p.dialContextFn(ctx)
 	}
-	if p.Dial != nil {
-		return p.Dial()
+	if p.dialFn != nil {
+		return p.dialFn()
 	}
 	return nil, errors.New("redigox: must pass Dial or DialContext to pool")
 }
@@ -536,7 +442,7 @@ func (ac *activeConn) Close() error {
 	return errors.Join(err, closeErr)
 }
 
-func (ac *activeConn) reset(conn Conn) error {
+func (ac *activeConn) reset(conn connWithContext) error {
 	if err := conn.Err(); err != nil {
 		return err
 	}
@@ -605,13 +511,9 @@ func (ac *activeConn) DoContext(ctx context.Context, command string, args ...any
 	if pc == nil {
 		return nil, errConnClosed
 	}
-	cwt, ok := pc.c.(ConnWithContext)
-	if !ok {
-		return nil, errContextNotSupported
-	}
 	ci := lookupCommandInfo(command)
 	ac.state = (ac.state | ci.Set) &^ ci.Clear
-	return cwt.DoContext(ctx, command, args...)
+	return pc.c.DoContext(ctx, command, args...)
 }
 
 func (ac *activeConn) Do(command string, args ...any) (reply any, err error) {
@@ -622,20 +524,6 @@ func (ac *activeConn) Do(command string, args ...any) (reply any, err error) {
 	ci := lookupCommandInfo(command)
 	ac.state = (ac.state | ci.Set) &^ ci.Clear
 	return pc.c.Do(command, args...)
-}
-
-func (ac *activeConn) DoWithTimeout(timeout time.Duration, command string, args ...any) (reply any, err error) {
-	pc := ac.pc
-	if pc == nil {
-		return nil, errConnClosed
-	}
-	cwt, ok := pc.c.(ConnWithTimeout)
-	if !ok {
-		return nil, errTimeoutNotSupported
-	}
-	ci := lookupCommandInfo(command)
-	ac.state = (ac.state | ci.Set) &^ ci.Clear
-	return cwt.DoWithTimeout(timeout, command, args...)
 }
 
 func (ac *activeConn) Send(command string, args ...any) error {
@@ -669,23 +557,7 @@ func (ac *activeConn) ReceiveContext(ctx context.Context) (reply any, err error)
 	if pc == nil {
 		return nil, errConnClosed
 	}
-	cwt, ok := pc.c.(ConnWithContext)
-	if !ok {
-		return nil, errContextNotSupported
-	}
-	return cwt.ReceiveContext(ctx)
-}
-
-func (ac *activeConn) ReceiveWithTimeout(timeout time.Duration) (reply any, err error) {
-	pc := ac.pc
-	if pc == nil {
-		return nil, errConnClosed
-	}
-	cwt, ok := pc.c.(ConnWithTimeout)
-	if !ok {
-		return nil, errTimeoutNotSupported
-	}
-	return cwt.ReceiveWithTimeout(timeout)
+	return pc.c.ReceiveContext(ctx)
 }
 
 type errorConn struct{ err error }
@@ -694,16 +566,12 @@ func (ec errorConn) Do(string, ...any) (any, error) { return nil, ec.err }
 func (ec errorConn) DoContext(context.Context, string, ...any) (any, error) {
 	return nil, ec.err
 }
-func (ec errorConn) DoWithTimeout(time.Duration, string, ...any) (any, error) {
-	return nil, ec.err
-}
-func (ec errorConn) Send(string, ...any) error                     { return ec.err }
-func (ec errorConn) Err() error                                    { return ec.err }
-func (ec errorConn) Close() error                                  { return nil }
-func (ec errorConn) Flush() error                                  { return ec.err }
-func (ec errorConn) Receive() (any, error)                         { return nil, ec.err }
-func (ec errorConn) ReceiveContext(context.Context) (any, error)   { return nil, ec.err }
-func (ec errorConn) ReceiveWithTimeout(time.Duration) (any, error) { return nil, ec.err }
+func (ec errorConn) Send(string, ...any) error                   { return ec.err }
+func (ec errorConn) Err() error                                  { return ec.err }
+func (ec errorConn) Close() error                                { return nil }
+func (ec errorConn) Flush() error                                { return ec.err }
+func (ec errorConn) Receive() (any, error)                       { return nil, ec.err }
+func (ec errorConn) ReceiveContext(context.Context) (any, error) { return nil, ec.err }
 
 type idleList struct {
 	count       int
@@ -711,7 +579,7 @@ type idleList struct {
 }
 
 type poolConn struct {
-	c          Conn
+	c          connWithContext
 	t          time.Time
 	created    time.Time
 	next, prev *poolConn

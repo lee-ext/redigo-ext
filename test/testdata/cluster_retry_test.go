@@ -18,7 +18,7 @@ func TestRetryConnAsk(t *testing.T) {
 	var s *redistest.MockServer
 	var asking int32
 
-	// test a RetryConn that receves an ASK error, but that redirects
+	// test a newRetryConn that receves an ASK error, but that redirects
 	// to the same address (only to validate that ASKING is properly
 	// sent first).
 	s = redistest.StartMockServer(t, func(cmd string, args ...string) any {
@@ -57,23 +57,23 @@ func TestRetryConnAsk(t *testing.T) {
 	defer func() { _ = c.Close() }()
 	require.NoError(t, c.Refresh(), "Refresh")
 
-	conn := c.GetQuery().Raw()
+	conn := c.GetQuery().c
 	defer func() { _ = conn.Close() }()
 
 	_, err := conn.Do("GET", "x")
 	if assert.Error(t, err, "GET without retry") {
-		re := ParseRedir(err)
-		if assert.NotNil(t, re, "ParseRedir") {
+		re := parseRedir(err)
+		if assert.NotNil(t, re, "parseRedir") {
 			assert.Equal(t, "ASK", re.Type, "ASK")
 		}
 	}
 
-	rc, err := RetryConn(conn, 3, time.Second)
-	require.NoError(t, err, "RetryConn")
-	v, err := rc.Do("GET", "x")
-	if assert.NoError(t, err, "GET with retry") {
-		assert.Equal(t, []byte("ok"), v, "expected result")
-	}
+	query := c.GetQuery()
+	defer query.Close()
+	value, present, err := query.Cmd("GET", "x").Get[string]()
+	require.NoError(t, err)
+	require.True(t, present)
+	require.Equal(t, "ok", value)
 }
 
 func TestRetryConnAskDistinctServers(t *testing.T) {
@@ -119,11 +119,11 @@ func TestRetryConnAskDistinctServers(t *testing.T) {
 	defer func() { _ = c.Close() }()
 	require.NoError(t, c.Refresh(), "Refresh")
 
-	conn := c.GetQuery().Raw()
+	conn := c.GetQuery().c
 	defer func() { _ = conn.Close() }()
 
-	rc, err := RetryConn(conn, 3, time.Second)
-	require.NoError(t, err, "RetryConn")
+	rc, err := newRetryConn(conn, 3, time.Second)
+	require.NoError(t, err, "newRetryConn")
 	v, err := rc.Do("GET", "x")
 	if assert.NoError(t, err, "GET with retry") {
 		assert.Equal(t, []byte("ok"), v, "expected result")
@@ -160,44 +160,20 @@ func TestRetryConnTryAgain(t *testing.T) {
 	defer func() { _ = c.Close() }()
 	require.NoError(t, c.Refresh(), "Refresh")
 
-	conn := c.GetQuery().Raw()
+	conn := c.GetQuery().c
 	defer func() { _ = conn.Close() }()
 
 	_, err := conn.Do("GET", "x")
 	if assert.Error(t, err, "GET without retry") {
-		assert.True(t, IsTryAgain(err), "IsTryAgain")
+		assert.True(t, isTryAgain(err), "isTryAgain")
 	}
 
-	rc, err := RetryConn(conn, 3, 1*time.Millisecond)
-	require.NoError(t, err, "RetryConn")
+	rc, err := newRetryConn(conn, 3, 1*time.Millisecond)
+	require.NoError(t, err, "newRetryConn")
 	v, err := rc.Do("GET", "x")
 	if assert.NoError(t, err, "GET with retry") {
 		assert.Equal(t, []byte("ok"), v, "expected result")
 	}
-}
-
-func TestRetryConnErrs(t *testing.T) {
-	c := &Cluster{
-		StartupNodes: []string{":6379"},
-	}
-	defer func() { _ = c.Close() }()
-
-	conn := c.GetQuery().Raw()
-	require.NoError(t, conn.Close(), "Close")
-
-	rc, err := RetryConn(conn, 3, time.Second)
-	require.NoError(t, err, "RetryConn")
-	_, err = rc.Do("A")
-	assert.Error(t, err, "Do after Close")
-	assert.Error(t, rc.Err(), "Err after Close")
-	assert.Error(t, rc.Flush(), "Flush")
-	_, err = rc.Receive()
-	assert.Error(t, err, "Receive")
-	assert.Error(t, rc.Send("A"), "Send")
-	assert.Error(t, rc.Close(), "Close after Close")
-
-	_, err = RetryConn(rc, 3, time.Second) // RetryConn, but conn is not a *ClusterConn
-	assert.Error(t, err, "RetryConn with a non-*ClusterConn")
 }
 
 func testRetryConnTooManyAttempts(t *testing.T, ports []string) {
@@ -210,13 +186,13 @@ func testRetryConnTooManyAttempts(t *testing.T, ports []string) {
 	require.NoError(t, c.Refresh(), "Refresh")
 
 	// create a connection and bind to key "a"
-	conn := c.GetQuery().Raw()
+	conn := c.GetQuery().c
 	defer func() { _ = conn.Close() }()
-	require.NoError(t, conn.(*ClusterConn).Bind("a"), "Bind")
+	require.NoError(t, conn.(*clusterConn).bindKeys("a"), "Bind")
 
-	// wrap it in a RetryConn with a single attempt allowed
-	rc, err := RetryConn(conn, 1, 100*time.Millisecond)
-	require.NoError(t, err, "RetryConn")
+	// wrap it in a newRetryConn with a single attempt allowed
+	rc, err := newRetryConn(conn, 1, 100*time.Millisecond)
+	require.NoError(t, err, "newRetryConn")
 
 	_, err = rc.Do("SET", "b", "x")
 	if assert.Error(t, err, "SET b") {
@@ -234,9 +210,9 @@ func testRetryConnMoved(t *testing.T, ports []string) {
 	require.NoError(t, c.Refresh(), "Refresh")
 
 	// create a connection and bind to key "a"
-	conn := c.GetQuery().Raw()
+	conn := c.GetQuery().c
 	defer func() { _ = conn.Close() }()
-	require.NoError(t, conn.(*ClusterConn).Bind("a"), "Bind")
+	require.NoError(t, conn.(*clusterConn).bindKeys("a"), "Bind")
 
 	// cluster's mapping for "a" should be 15495, "b" is 3300, check that
 	// the MOVED did update the mapping of "b", and did not touch "a"
@@ -246,11 +222,11 @@ func testRetryConnMoved(t *testing.T, ports []string) {
 	c.mapping[3300] = []string{"x"}
 	c.mu.Unlock()
 
-	// set key "b", which is on a different node (generates a MOVED) - this is NOT a RetryConn
+	// set key "b", which is on a different node (generates a MOVED) - this is NOT a newRetryConn
 	_, err := conn.Do("SET", "b", "x")
 	if assert.Error(t, err, "SET b") {
-		re := ParseRedir(err)
-		if assert.NotNil(t, re, "ParseRedir") {
+		re := parseRedir(err)
+		if assert.NotNil(t, re, "parseRedir") {
 			assert.Equal(t, "MOVED", re.Type, "Redir type")
 		}
 	}
@@ -262,9 +238,9 @@ func testRetryConnMoved(t *testing.T, ports []string) {
 	c.mapping[3300] = []string{"x"}
 	c.mu.Unlock()
 
-	// now wrap it in a RetryConn
-	rc, err := RetryConn(conn, 3, 100*time.Millisecond)
-	require.NoError(t, err, "RetryConn")
+	// now wrap it in a newRetryConn
+	rc, err := newRetryConn(conn, 3, 100*time.Millisecond)
+	require.NoError(t, err, "newRetryConn")
 
 	_, err = rc.Do("SET", "b", "x")
 	assert.NoError(t, err, "SET b")
@@ -277,7 +253,7 @@ func testRetryConnMoved(t *testing.T, ports []string) {
 
 	reply, err := rc.Do("GET", "b")
 	require.NoError(t, err, "GET b")
-	v, err := String(reply)
+	v, err := stringReply(reply)
 	if assert.NoError(t, err, "GET b") {
 		assert.Equal(t, "x", v, "GET value")
 	}
@@ -300,8 +276,8 @@ func testRetryConnTriggerRefreshes(t *testing.T, ports []string) {
 	}
 	defer func() { _ = c.Close() }()
 
-	conn := c.GetQuery().Raw()
-	conn, _ = RetryConn(conn, 3, 100*time.Millisecond)
+	conn := c.GetQuery().c
+	conn, _ = newRetryConn(conn, 3, 100*time.Millisecond)
 	defer func() { _ = conn.Close() }()
 
 	// set keys from different slots served by different servers
@@ -321,19 +297,19 @@ func testRetryConnTriggerRefreshes(t *testing.T, ports []string) {
 
 	reply, err := conn.Do("GET", "a")
 	require.NoError(t, err, "GET a")
-	v, err := Int64(reply)
+	v, err := int64Reply(reply)
 	if assert.NoError(t, err, "GET a") {
 		assert.Equal(t, int64(2), v)
 	}
 	reply, err = conn.Do("GET", "b")
 	require.NoError(t, err, "GET b")
-	v, err = Int64(reply)
+	v, err = int64Reply(reply)
 	if assert.NoError(t, err, "GET b") {
 		assert.Equal(t, int64(3), v)
 	}
 	reply, err = conn.Do("GET", "abc")
 	require.NoError(t, err, "GET abc")
-	v, err = Int64(reply)
+	v, err = int64Reply(reply)
 	if assert.NoError(t, err, "GET abc") {
 		assert.Equal(t, int64(4), v)
 	}
@@ -364,7 +340,7 @@ func testRetryConnTriggerRefreshes(t *testing.T, ports []string) {
 		closeErr := conn.Close()
 		require.NoError(t, err)
 		require.NoError(t, closeErr)
-		s, err := String(reply)
+		s, err := stringReply(reply)
 		require.NoError(t, err)
 		clients += strings.Count(s, "\n")
 	}

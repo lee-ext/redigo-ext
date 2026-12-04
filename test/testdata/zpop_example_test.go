@@ -12,16 +12,14 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-package redigox_test
+package redigox
 
 import (
 	"fmt"
-
-	"github.com/gomodule/redigo/redigox"
 )
 
 // zpop pops a value from the ZSET key using WATCH/MULTI/EXEC commands.
-func zpop(c redigox.Conn, key string) (result string, err error) {
+func zpop(c connWithContext, key string) (result string, err error) {
 
 	defer func() {
 		// Return connection to normal state on error.
@@ -36,12 +34,12 @@ func zpop(c redigox.Conn, key string) (result string, err error) {
 			return "", err
 		}
 
-		members, _, err := redigox.WrapQueryConn(c).Cmd("ZRANGE", key, 0, 0).GetSlice[string]()
+		members, _, err := wrapQueryConn(c).Cmd("ZRANGE", key, 0, 0).GetSlice[string]()
 		if err != nil {
 			return "", err
 		}
 		if len(members) != 1 {
-			return "", redigox.ErrNil
+			return "", ErrNil
 		}
 
 		if err = c.Send("MULTI"); err != nil {
@@ -65,7 +63,7 @@ func zpop(c redigox.Conn, key string) (result string, err error) {
 }
 
 // zpopScript pops a value from a ZSET.
-var zpopScript = redigox.NewScript(1, `
+var zpopScript = NewScript(1, `
     local r = redis.call('ZRANGE', KEYS[1], 0, 0)
     if r ~= nil then
         r = r[1]
@@ -77,7 +75,7 @@ var zpopScript = redigox.NewScript(1, `
 // This example implements ZPOP as described at
 // http://redis.io/topics/transactions using WATCH/MULTI/EXEC and scripting.
 func Example_zpop() {
-	c, err := dial()
+	c, err := dialExample()
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -109,7 +107,7 @@ func Example_zpop() {
 
 	// Pop using a script.
 
-	value, present, err := redigox.WrapQueryConn(c).Eval(zpopScript, "zset").Get[string]()
+	value, present, err := wrapQueryConn(c).Eval(zpopScript, "zset").Get[string]()
 	if err != nil {
 		fmt.Println(err)
 		return

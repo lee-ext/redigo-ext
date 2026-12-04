@@ -22,51 +22,58 @@ import (
 // PubSubConn uses a dedicated connection for channel and pattern subscriptions.
 // It supports one reader and one writer. Close it after they have stopped.
 type PubSubConn struct {
-	c Conn
-}
-
-// WrapPubSubConn uses conn as a dedicated subscription connection.
-// Closing the PubSubConn closes conn.
-func WrapPubSubConn(conn Conn) PubSubConn {
-	return PubSubConn{c: conn}
+	c connWithContext
 }
 
 // Close closes or returns the underlying connection.
 func (p PubSubConn) Close() { closeConn(p.c) }
 
-// PubSubEvent is a message, subscription update, or ping response.
+// PubSubEvent is a published message, subscription confirmation, or ping reply.
+// PubSubKind returns the Redis event name.
 type PubSubEvent interface {
-	pubSubEvent()
+	PubSubKind() string
 }
 
-// Message is a published message. Pattern is empty for a direct subscription.
-type Message struct {
+// PubSubMsg is a published message. Pattern is empty for a direct subscription.
+type PubSubMsg struct {
 	Channel string
 	Pattern string
 	Data    []byte
+
+	patterned bool
 }
 
-// Subscription reports a subscription change and the remaining subscription count.
+// PubSubKind returns "message" or "pmessage".
+func (m PubSubMsg) PubSubKind() string {
+	if m.patterned || m.Pattern != "" {
+		return "pmessage"
+	}
+	return "message"
+}
+
+// Subscribe reports a subscription change and the remaining subscription count.
 // Channel holds the channel or pattern, or is empty for a null channel reply.
-type Subscription struct {
-	Kind    string
+type Subscribe struct {
+	Action  string
 	Channel string
 	Count   int
 }
 
-// Pong is a response to Ping.
-type Pong struct{ Data string }
+// PubSubKind returns the subscription action.
+func (s Subscribe) PubSubKind() string { return s.Action }
 
-func (Message) pubSubEvent()      {}
-func (Subscription) pubSubEvent() {}
-func (Pong) pubSubEvent()         {}
+// PubSubPong is a response to Ping.
+type PubSubPong struct{ Data string }
 
-// Subscribe requests subscriptions to channels. Read the acknowledgments with Receive.
+// PubSubKind returns "pong".
+func (PubSubPong) PubSubKind() string { return "pong" }
+
+// Subscribe requests subscriptions to channels. Read acknowledgments with Receive.
 func (p PubSubConn) Subscribe(channels ...string) error {
 	return p.send("SUBSCRIBE", channels)
 }
 
-// PSubscribe requests subscriptions to patterns. Read the acknowledgments with Receive.
+// PSubscribe requests subscriptions to patterns. Read acknowledgments with Receive.
 func (p PubSubConn) PSubscribe(patterns ...string) error {
 	return p.send("PSUBSCRIBE", patterns)
 }
@@ -81,7 +88,7 @@ func (p PubSubConn) PUnsubscribe(patterns ...string) error {
 	return p.send("PUNSUBSCRIBE", patterns)
 }
 
-// Ping sends a ping while subscribed. Read the Pong with Receive.
+// Ping sends a ping while subscribed. Read the PubSubPong with Receive.
 func (p PubSubConn) Ping(data string) error {
 	return p.send("PING", []string{data})
 }
@@ -100,45 +107,62 @@ func (p PubSubConn) send(command string, channels []string) error {
 	return p.c.Flush()
 }
 
-// Receive reads the next event. Canceling an in-flight receive closes the
-// underlying socket. Call Close to release the connection or its pool slot.
-func (p PubSubConn) Receive(ctx context.Context) (PubSubEvent, error) {
+// Receive reads the next event using the connection's read timeout.
+func (p PubSubConn) Receive() (PubSubEvent, error) {
+	if p.c == nil {
+		return nil, errNoConn
+	}
+	reply, err := p.c.Receive()
+	if err != nil {
+		return nil, err
+	}
+	return decodePubSubEvent(reply)
+}
+
+// ReceiveWithContext reads the next event as a PubSubMsg, Subscribe, or PubSubPong.
+// Canceling an in-flight receive closes the socket. Call Close to release
+// the connection or its pool slot.
+func (p PubSubConn) ReceiveWithContext(ctx context.Context) (PubSubEvent, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if p.c == nil {
 		return nil, errNoConn
 	}
-	reply, err := ReceiveContext(p.c, ctx)
+	reply, err := p.c.ReceiveContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	fields, err := Values(reply)
+	return decodePubSubEvent(reply)
+}
+
+func decodePubSubEvent(reply any) (PubSubEvent, error) {
+	fields, err := valuesReply(reply)
 	if err != nil {
 		return nil, err
 	}
 	var kind string
-	fields, err = Scan(fields, &kind)
+	fields, err = scanReply(fields, &kind)
 	if err != nil {
 		return nil, err
 	}
 	var event PubSubEvent
 	switch kind {
 	case "message":
-		var message Message
-		_, err = Scan(fields, &message.Channel, &message.Data)
+		var message PubSubMsg
+		_, err = scanReply(fields, &message.Channel, &message.Data)
 		event = message
 	case "pmessage":
-		var message Message
-		_, err = Scan(fields, &message.Pattern, &message.Channel, &message.Data)
+		message := PubSubMsg{patterned: true}
+		_, err = scanReply(fields, &message.Pattern, &message.Channel, &message.Data)
 		event = message
 	case "subscribe", "psubscribe", "unsubscribe", "punsubscribe":
-		subscription := Subscription{Kind: kind}
-		_, err = Scan(fields, &subscription.Channel, &subscription.Count)
+		subscription := Subscribe{Action: kind}
+		_, err = scanReply(fields, &subscription.Channel, &subscription.Count)
 		event = subscription
 	case "pong":
-		var pong Pong
-		_, err = Scan(fields, &pong.Data)
+		var pong PubSubPong
+		_, err = scanReply(fields, &pong.Data)
 		event = pong
 	default:
 		return nil, fmt.Errorf("redigox: unknown pubsub event %q", kind)

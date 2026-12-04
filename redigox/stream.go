@@ -10,13 +10,7 @@ import (
 // StreamConn runs stream commands on one connection. Use it from one goroutine
 // at a time. A blocking read occupies the connection until it returns.
 type StreamConn struct {
-	c Conn
-}
-
-// WrapStreamConn uses conn as a dedicated stream connection.
-// Closing the StreamConn closes conn.
-func WrapStreamConn(conn Conn) StreamConn {
-	return StreamConn{c: conn}
+	c connWithContext
 }
 
 // Close closes or returns the underlying connection.
@@ -35,15 +29,6 @@ type StreamCursor struct {
 	ID  string
 }
 
-// StreamReadOptions controls the count per stream and server-side blocking.
-// Zero Count uses the server default. Zero Block reads without blocking,
-// a positive Block waits up to that duration, and a negative Block waits
-// indefinitely. The context and connection read timeout also apply.
-type StreamReadOptions struct {
-	Count int
-	Block time.Duration
-}
-
 // Add appends alternating fields and values and returns the new entry ID.
 // Pass "*" to let the server generate the ID.
 func (s StreamConn) Add(key, id string, fields ...any) (string, error) {
@@ -51,7 +36,7 @@ func (s StreamConn) Add(key, id string, fields ...any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return String(reply)
+	return stringReply(reply)
 }
 
 // Range returns messages in ascending ID order between start and end.
@@ -79,28 +64,31 @@ func (s StreamConn) CreateGroup(key, group, id string, mkStream bool) error {
 	return err
 }
 
-// Read reads messages after each cursor's ID. An empty or timed-out read
-// returns nil, nil.
-func (s StreamConn) Read(options StreamReadOptions, cursors ...StreamCursor) ([]StreamRes, error) {
-	return s.ReadWithContext(context.Background(), options, cursors...)
+// Read reads messages after each cursor's ID. A positive count limits the
+// number of messages per stream. Zero uses the server default.
+// Zero block reads without waiting, a positive block sets the server wait
+// time, and a negative block lets the server wait indefinitely.
+// A missing reply or server-side block timeout returns nil, nil.
+func (s StreamConn) Read(count int, block time.Duration, cursors ...StreamCursor) ([]StreamRes, error) {
+	return s.ReadWithContext(context.Background(), count, block, cursors...)
 }
 
 // ReadWithContext is like Read with cancellation. Canceling an in-flight read
 // closes the underlying socket.
-func (s StreamConn) ReadWithContext(ctx context.Context, options StreamReadOptions, cursors ...StreamCursor) ([]StreamRes, error) {
-	return s.readWithContext(ctx, "XREAD", nil, options, cursors)
+func (s StreamConn) ReadWithContext(ctx context.Context, count int, block time.Duration, cursors ...StreamCursor) ([]StreamRes, error) {
+	return s.readWithContext(ctx, "XREAD", nil, count, block, cursors)
 }
 
 // ReadGroup reads entries for a consumer. Use ">" as the cursor ID for
-// new entries, and Ack after processing them.
-func (s StreamConn) ReadGroup(group, consumer string, options StreamReadOptions, cursors ...StreamCursor) ([]StreamRes, error) {
-	return s.ReadGroupWithContext(context.Background(), group, consumer, options, cursors...)
+// new entries, and Ack after processing them. Count and block follow Read.
+func (s StreamConn) ReadGroup(group, consumer string, count int, block time.Duration, cursors ...StreamCursor) ([]StreamRes, error) {
+	return s.ReadGroupWithContext(context.Background(), group, consumer, count, block, cursors...)
 }
 
 // ReadGroupWithContext is like ReadGroup with the cancellation behavior of
 // ReadWithContext.
-func (s StreamConn) ReadGroupWithContext(ctx context.Context, group, consumer string, options StreamReadOptions, cursors ...StreamCursor) ([]StreamRes, error) {
-	return s.readWithContext(ctx, "XREADGROUP", []any{"GROUP", group, consumer}, options, cursors)
+func (s StreamConn) ReadGroupWithContext(ctx context.Context, group, consumer string, count int, block time.Duration, cursors ...StreamCursor) ([]StreamRes, error) {
+	return s.readWithContext(ctx, "XREADGROUP", []any{"GROUP", group, consumer}, count, block, cursors)
 }
 
 // Ack acknowledges entries and returns the number removed from the pending list.
@@ -114,10 +102,10 @@ func (s StreamConn) Ack(key, group string, ids ...string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return Int64(reply)
+	return int64Reply(reply)
 }
 
-func (s StreamConn) readWithContext(ctx context.Context, command string, args []any, options StreamReadOptions, cursors []StreamCursor) ([]StreamRes, error) {
+func (s StreamConn) readWithContext(ctx context.Context, command string, args []any, count int, block time.Duration, cursors []StreamCursor) ([]StreamRes, error) {
 	if len(cursors) == 0 {
 		return nil, errors.New("redigox: stream read requires at least one cursor")
 	}
@@ -127,13 +115,13 @@ func (s StreamConn) readWithContext(ctx context.Context, command string, args []
 	if s.c == nil {
 		return nil, errNoConn
 	}
-	if options.Count > 0 {
-		args = append(args, "COUNT", options.Count)
+	if count > 0 {
+		args = append(args, "COUNT", count)
 	}
-	if options.Block != 0 {
-		block := max(options.Block, 0)
-		millis := block.Milliseconds()
-		if block%time.Millisecond != 0 {
+	if block != 0 {
+		wait := max(block, 0)
+		millis := wait.Milliseconds()
+		if wait%time.Millisecond != 0 {
 			millis++
 		}
 		args = append(args, "BLOCK", millis)
@@ -148,7 +136,7 @@ func (s StreamConn) readWithContext(ctx context.Context, command string, args []
 
 	var reply any
 	var err error
-	if cluster, ok := s.c.(*ClusterConn); ok {
+	if cluster, ok := s.c.(*clusterConn); ok {
 		slot := Slot(cursors[0].Key)
 		for _, cursor := range cursors[1:] {
 			if Slot(cursor.Key) != slot {
@@ -157,12 +145,12 @@ func (s StreamConn) readWithContext(ctx context.Context, command string, args []
 		}
 		reply, err = cluster.doContext(ctx, slot, command, args...)
 	} else {
-		reply, err = DoContext(s.c, ctx, command, args...)
+		reply, err = s.c.DoContext(ctx, command, args...)
 	}
 	if err != nil || reply == nil {
 		return nil, err
 	}
-	return decodeStreamItems(reply, "reply", Stream)
+	return decodeStreamItems(reply, "reply", streamReply)
 }
 
 // StreamRes contains the name and messages of one stream.
@@ -199,16 +187,16 @@ func (m StreamMsg) GetField[T RedisType](name string) (T, bool, error) {
 	return zero, false, nil
 }
 
-// Stream decodes one [stream name, messages] entry from an XREAD reply.
-func Stream(reply any) (StreamRes, error) {
-	values, err := Values(reply)
+// streamReply decodes one [stream name, messages] entry from an XREAD reply.
+func streamReply(reply any) (StreamRes, error) {
+	values, err := valuesReply(reply)
 	if err != nil {
 		return StreamRes{}, err
 	}
 	if len(values) != 2 {
 		return StreamRes{}, fmt.Errorf("redigox: expected 2 stream fields, got %d", len(values))
 	}
-	name, err := String(values[0])
+	name, err := stringReply(values[0])
 	if err != nil {
 		return StreamRes{}, fmt.Errorf("redigox: stream name: %w", err)
 	}
@@ -220,7 +208,7 @@ func Stream(reply any) (StreamRes, error) {
 }
 
 func decodeStreamItems[T any](reply any, item string, decode func(any) (T, error)) ([]T, error) {
-	values, err := Values(reply)
+	values, err := valuesReply(reply)
 	if err != nil {
 		return nil, fmt.Errorf("redigox: stream %s list: %w", item, err)
 	}
@@ -235,18 +223,18 @@ func decodeStreamItems[T any](reply any, item string, decode func(any) (T, error
 }
 
 func decodeStreamMsg(reply any) (StreamMsg, error) {
-	values, err := Values(reply)
+	values, err := valuesReply(reply)
 	if err != nil {
 		return StreamMsg{}, err
 	}
 	if len(values) != 2 {
 		return StreamMsg{}, fmt.Errorf("redigox: expected 2 message fields, got %d", len(values))
 	}
-	id, err := String(values[0])
+	id, err := stringReply(values[0])
 	if err != nil {
 		return StreamMsg{}, fmt.Errorf("redigox: stream message ID: %w", err)
 	}
-	fields, err := Values(values[1])
+	fields, err := valuesReply(values[1])
 	switch err {
 	case nil:
 	case ErrNil:
@@ -260,11 +248,11 @@ func decodeStreamMsg(reply any) (StreamMsg, error) {
 	type Field = T2[string, []byte]
 	pairs := make([]Field, len(fields)/2)
 	for i := range pairs {
-		name, err := String(fields[2*i])
+		name, err := stringReply(fields[2*i])
 		if err != nil {
 			return StreamMsg{}, fmt.Errorf("redigox: stream message field %d name: %w", i, err)
 		}
-		value, err := Bytes(fields[2*i+1])
+		value, err := bytesReply(fields[2*i+1])
 		if err != nil && err != ErrNil {
 			return StreamMsg{}, fmt.Errorf("redigox: stream message field %d value: %w", i, err)
 		}

@@ -12,7 +12,7 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-package redigox_test
+package redigox
 
 import (
 	"bytes"
@@ -30,7 +30,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/redigox"
 	"github.com/stretchr/testify/require"
 )
 
@@ -52,19 +51,19 @@ func (c *testConn) SetDeadline(t time.Time) error {
 func (c *testConn) SetReadDeadline(t time.Time) error  { c.readDeadline = t; return nil }
 func (c *testConn) SetWriteDeadline(t time.Time) error { c.writeDeadline = t; return nil }
 
-func dialTestConn(r string, w io.Writer) redigox.DialOption {
-	return redigox.DialNetDial(func(network, addr string) (net.Conn, error) {
+func dialTestConn(r string, w io.Writer) DialOption {
+	return DialNetDial(func(network, addr string) (net.Conn, error) {
 		return &testConn{Reader: strings.NewReader(r), Writer: w}, nil
 	})
 }
 
 func TestResultReplies(t *testing.T) {
-	_, _, err := (redigox.Result{}).Get[string]()
+	_, _, err := (Result{}).Get[string]()
 	require.ErrorContains(t, err, "redigox: no connection")
 
-	raw, err := redigox.Dial("tcp", "", dialTestConn("+OK\r\n$-1\r\n-ERR invalid command\r\n", io.Discard))
+	raw, err := dial("tcp", "", dialTestConn("+OK\r\n$-1\r\n-ERR invalid command\r\n", io.Discard))
 	require.NoError(t, err)
-	conn := redigox.WrapQueryConn(raw)
+	conn := wrapQueryConn(raw)
 	t.Cleanup(conn.Close)
 
 	value, present, err := conn.Cmd("SET", "key", "value").Get[string]()
@@ -79,7 +78,9 @@ func TestResultReplies(t *testing.T) {
 	require.False(t, present)
 	require.Empty(t, value)
 
-	require.ErrorIs(t, err, redigox.Error("ERR invalid command"))
+	require.ErrorIs(t, conn.Cmd("INVALID").Err(), Error("ERR invalid command"))
+	require.NoError(t, conn.Err())
+	conn.Close()
 	require.Error(t, conn.Err())
 }
 
@@ -94,8 +95,8 @@ func (c *tlsTestConn) Close() error {
 	return nil
 }
 
-func dialTestConnTLS(r string, w io.Writer) redigox.DialOption {
-	return redigox.DialNetDial(func(network, addr string) (net.Conn, error) {
+func dialTestConnTLS(r string, w io.Writer) DialOption {
+	return DialNetDial(func(network, addr string) (net.Conn, error) {
 		client, server := net.Pipe()
 		tlsServer := tls.Server(server, &serverTLSConfig)
 		go io.Copy(tlsServer, strings.NewReader(r)) // nolint: errcheck
@@ -173,7 +174,7 @@ var writeTests = []struct {
 func TestWrite(t *testing.T) {
 	for _, tt := range writeTests {
 		var buf bytes.Buffer
-		c, _ := redigox.Dial("", "", dialTestConn("", &buf))
+		c, _ := dial("", "", dialTestConn("", &buf))
 		err := c.Send(tt.args[0].(string), tt.args[1:]...)
 		if err != nil {
 			t.Errorf("Send(%v) returned error %v", tt.args, err)
@@ -286,7 +287,7 @@ var readTests = []struct {
 
 func TestRead(t *testing.T) {
 	for _, tt := range readTests {
-		c, _ := redigox.Dial("", "", dialTestConn(tt.reply, nil))
+		c, _ := dial("", "", dialTestConn(tt.reply, nil))
 		actual, err := c.Receive()
 		if tt.expected == errorSentinel {
 			if err == nil {
@@ -319,7 +320,7 @@ func TestReadString(t *testing.T) {
 
 	for _, r := range testRanges {
 		for i := r[0]; i < r[1]; i++ {
-			c, _ := redigox.Dial("", "", dialTestConn("+"+s[:i]+"\r\n", nil))
+			c, _ := dial("", "", dialTestConn("+"+s[:i]+"\r\n", nil))
 			actual, err := c.Receive()
 			if err != nil || actual != s[:i] {
 				t.Fatalf("Receive(string len %d) -> err=%v, equal=%v", i, err, actual != s[:i])
@@ -390,7 +391,7 @@ var testCommands = []struct {
 }
 
 func TestDoCommands(t *testing.T) {
-	c, err := redigox.DialDefaultServer()
+	c, err := DialDefaultServer()
 	if err != nil {
 		t.Fatalf("error connection to database, %v", err)
 	}
@@ -409,7 +410,7 @@ func TestDoCommands(t *testing.T) {
 }
 
 func TestPipelineCommands(t *testing.T) {
-	c, err := redigox.DialDefaultServer()
+	c, err := DialDefaultServer()
 	if err != nil {
 		t.Fatalf("error connection to database, %v", err)
 	}
@@ -435,7 +436,7 @@ func TestPipelineCommands(t *testing.T) {
 }
 
 func TestBlankCommand(t *testing.T) {
-	c, err := redigox.DialDefaultServer()
+	c, err := DialDefaultServer()
 	if err != nil {
 		t.Fatalf("error connection to database, %v", err)
 	}
@@ -450,7 +451,7 @@ func TestBlankCommand(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Do() returned error %v", err)
 	}
-	reply, err := redigox.Values(raw)
+	reply, err := valuesReply(raw)
 	require.NoError(t, err)
 	if len(reply) != len(testCommands) {
 		t.Fatalf("len(reply)=%d, want %d", len(reply), len(testCommands))
@@ -464,7 +465,7 @@ func TestBlankCommand(t *testing.T) {
 }
 
 func TestRecvBeforeSend(t *testing.T) {
-	c, err := redigox.DialDefaultServer()
+	c, err := DialDefaultServer()
 	if err != nil {
 		t.Fatalf("error connection to database, %v", err)
 	}
@@ -485,7 +486,7 @@ func TestRecvBeforeSend(t *testing.T) {
 }
 
 func TestError(t *testing.T) {
-	c, err := redigox.DialDefaultServer()
+	c, err := DialDefaultServer()
 	if err != nil {
 		t.Fatalf("error connection to database, %v", err)
 	}
@@ -498,7 +499,7 @@ func TestError(t *testing.T) {
 		t.Errorf("Expected err for HSET on string key.")
 	}
 	if c.Err() != nil {
-		t.Errorf("Conn has Err()=%v, expect nil", c.Err())
+		t.Errorf("connection has Err()=%v, expect nil", c.Err())
 	}
 	_, err = c.Do("SET", "key", "val")
 	if err != nil {
@@ -557,9 +558,9 @@ func TestReadTimeout(t *testing.T) {
 
 	// Do
 
-	c1, err := redigox.Dial(l.Addr().Network(), l.Addr().String(), redigox.DialReadTimeout(time.Millisecond))
+	c1, err := dial(l.Addr().Network(), l.Addr().String(), DialReadTimeout(time.Millisecond))
 	if err != nil {
-		t.Fatalf("redigox.Dial returned %v", err)
+		t.Fatalf("Dial returned %v", err)
 	}
 	defer c1.Close()
 
@@ -573,9 +574,9 @@ func TestReadTimeout(t *testing.T) {
 
 	// Send/Flush/Receive
 
-	c2, err := redigox.Dial(l.Addr().Network(), l.Addr().String(), redigox.DialReadTimeout(time.Millisecond))
+	c2, err := dial(l.Addr().Network(), l.Addr().String(), DialReadTimeout(time.Millisecond))
 	if err != nil {
-		t.Fatalf("redigox.Dial returned %v", err)
+		t.Fatalf("Dial returned %v", err)
 	}
 	defer c2.Close()
 
@@ -597,7 +598,7 @@ func TestDialContextFunc(t *testing.T) {
 		return &testConn{}, nil
 	}
 
-	_, err := redigox.DialContext(context.Background(), "", "", redigox.DialContextFunc(f))
+	_, err := dialContext(context.Background(), "", "", DialContextFunc(f))
 	if err != nil {
 		t.Fatalf("DialContext returned %v", err)
 	}
@@ -608,15 +609,15 @@ func TestDialContextFunc(t *testing.T) {
 }
 
 func TestDialContext_CanceledContext(t *testing.T) {
-	addr, err := redigox.DefaultServerAddr()
+	addr, err := DefaultServerAddr()
 	if err != nil {
-		t.Fatalf("redigox.DefaultServerAddr returned %v", err)
+		t.Fatalf("DefaultServerAddr returned %v", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	if _, err = redigox.DialContext(ctx, "tcp", addr); err == nil {
+	if _, err = dialContext(ctx, "tcp", addr); err == nil {
 		t.Fatalf("DialContext returned nil, expect error")
 	}
 }
@@ -671,7 +672,7 @@ var dialErrors = []struct {
 
 func TestDialURLErrors(t *testing.T) {
 	for _, d := range dialErrors {
-		_, err := redigox.DialURL(d.rawurl)
+		_, err := dialURL(d.rawurl)
 		if err == nil || !strings.Contains(err.Error(), d.expectedError) {
 			t.Errorf("DialURL did not return expected error (expected %v to contain %s)", err, d.expectedError)
 		}
@@ -685,7 +686,7 @@ func TestDialURLPort(t *testing.T) {
 		}
 		return nil, nil
 	}
-	_, err := redigox.DialURL("redis://localhost", redigox.DialNetDial(checkPort))
+	_, err := dialURL("redis://localhost", DialNetDial(checkPort))
 	if err != nil {
 		t.Error("dial error:", err)
 	}
@@ -698,7 +699,7 @@ func TestDialURLHost(t *testing.T) {
 		}
 		return nil, nil
 	}
-	_, err := redigox.DialURL("redis://:6379", redigox.DialNetDial(checkHost))
+	_, err := dialURL("redis://:6379", DialNetDial(checkHost))
 	if err != nil {
 		t.Error("dial error:", err)
 	}
@@ -730,7 +731,7 @@ func TestDialURL(t *testing.T) {
 		t.Run(tt.description, func(t *testing.T) {
 			var buf bytes.Buffer
 			// UseTLS should be ignored in all of these tests.
-			_, err := redigox.DialURL(tt.url, dialTestConn(tt.r, &buf), redigox.DialUseTLS(true))
+			_, err := dialURL(tt.url, dialTestConn(tt.r, &buf), DialUseTLS(true))
 			if err != nil {
 				t.Errorf("%s dial error: %v, buf: %v", tt.description, err, buf.String())
 				return
@@ -742,7 +743,7 @@ func TestDialURL(t *testing.T) {
 	}
 }
 
-func checkPingPong(t *testing.T, buf *bytes.Buffer, c redigox.Conn) {
+func checkPingPong(t *testing.T, buf *bytes.Buffer, c connWithContext) {
 	resp, err := c.Do("PING")
 	if err != nil {
 		t.Fatal("ping error:", err)
@@ -763,8 +764,8 @@ const pingResponse = "+PONG\r\n"
 
 func TestDialURLTLS(t *testing.T) {
 	var buf bytes.Buffer
-	c, err := redigox.DialURL("rediss://example.com/",
-		redigox.DialTLSConfig(&clientTLSConfig),
+	c, err := dialURL("rediss://example.com/",
+		DialTLSConfig(&clientTLSConfig),
 		dialTestConnTLS(pingResponse, &buf))
 	if err != nil {
 		t.Fatal("dial error:", err)
@@ -774,10 +775,10 @@ func TestDialURLTLS(t *testing.T) {
 
 func TestDialUseTLS(t *testing.T) {
 	var buf bytes.Buffer
-	c, err := redigox.Dial("tcp", "example.com:6379",
-		redigox.DialTLSConfig(&clientTLSConfig),
+	c, err := dial("tcp", "example.com:6379",
+		DialTLSConfig(&clientTLSConfig),
 		dialTestConnTLS(pingResponse, &buf),
-		redigox.DialUseTLS(true))
+		DialUseTLS(true))
 	if err != nil {
 		t.Fatal("dial error:", err)
 	}
@@ -793,8 +794,8 @@ func (b blockedReader) Read(p []byte) (n int, err error) {
 	return 0, io.EOF
 }
 
-func dialTestBlockedConn(ch chan struct{}, w io.Writer) redigox.DialOption {
-	return redigox.DialNetDial(func(network, addr string) (net.Conn, error) {
+func dialTestBlockedConn(ch chan struct{}, w io.Writer) DialOption {
+	return DialNetDial(func(network, addr string) (net.Conn, error) {
 		return &testConn{Reader: blockedReader{ch: ch}, Writer: w}, nil
 	})
 }
@@ -804,11 +805,11 @@ func TestDialTLSHandshakeTimeout(t *testing.T) {
 	ch := make(chan struct{})
 	var err error
 	go func() {
-		_, err = redigox.Dial("tcp", "example.com:6379",
-			redigox.DialTLSConfig(&clientTLSConfig),
-			redigox.DialTLSHandshakeTimeout(time.Millisecond),
+		_, err = dial("tcp", "example.com:6379",
+			DialTLSConfig(&clientTLSConfig),
+			DialTLSHandshakeTimeout(time.Millisecond),
 			dialTestBlockedConn(ch, &buf),
-			redigox.DialUseTLS(true))
+			DialUseTLS(true))
 		close(ch)
 	}()
 	select {
@@ -825,10 +826,10 @@ func TestDialTLSHandshakeTimeout(t *testing.T) {
 
 func TestDialTLSSKipVerify(t *testing.T) {
 	var buf bytes.Buffer
-	c, err := redigox.Dial("tcp", "example.com:6379",
+	c, err := dial("tcp", "example.com:6379",
 		dialTestConnTLS(pingResponse, &buf),
-		redigox.DialTLSSkipVerify(true),
-		redigox.DialUseTLS(true))
+		DialTLSSkipVerify(true),
+		DialUseTLS(true))
 	if err != nil {
 		t.Fatal("dial error:", err)
 	}
@@ -837,9 +838,9 @@ func TestDialTLSSKipVerify(t *testing.T) {
 
 func TestDialUseACL(t *testing.T) {
 	var buf bytes.Buffer
-	_, err := redigox.Dial("tcp", "localhost:6379",
-		redigox.DialUsername("user"),
-		redigox.DialPassword("password"),
+	_, err := dial("tcp", "localhost:6379",
+		DialUsername("user"),
+		DialPassword("password"),
 		dialTestConn(pingResponse, &buf))
 	if err != nil {
 		t.Fatal("dial error:", err)
@@ -852,9 +853,9 @@ func TestDialUseACL(t *testing.T) {
 
 // Connect to an Redis instance using the Redis ACL system
 func ExampleDial_acl() {
-	c, err := redigox.Dial("tcp", "localhost:6379",
-		redigox.DialUsername("username"),
-		redigox.DialPassword("password"),
+	c, err := dial("tcp", "localhost:6379",
+		DialUsername("username"),
+		DialPassword("password"),
 	)
 	if err != nil {
 		// handle error
@@ -864,9 +865,9 @@ func ExampleDial_acl() {
 
 func TestDialClientName(t *testing.T) {
 	var buf bytes.Buffer
-	_, err := redigox.Dial("tcp", ":6379",
+	_, err := dial("tcp", ":6379",
 		dialTestConn(pingResponse, &buf),
-		redigox.DialClientName("redis-connection"),
+		DialClientName("redis-connection"),
 	)
 	if err != nil {
 		t.Fatal("dial error:", err)
@@ -878,7 +879,7 @@ func TestDialClientName(t *testing.T) {
 
 	// testing against a real server
 	connectionName := "test-connection"
-	c, err := redigox.DialDefaultServer(redigox.DialClientName(connectionName))
+	c, err := DialDefaultServer(DialClientName(connectionName))
 	if err != nil {
 		t.Fatalf("error connection to database, %v", err)
 	}
@@ -889,9 +890,9 @@ func TestDialClientName(t *testing.T) {
 		t.Fatalf("CLIENT GETNAME returned error %v", err)
 	}
 
-	vs, err := redigox.String(v)
+	vs, err := stringReply(v)
 	if err != nil {
-		t.Fatalf("String(v) returned error %v", err)
+		t.Fatalf("stringReply(v) returned error %v", err)
 	}
 
 	if vs != connectionName {
@@ -901,7 +902,7 @@ func TestDialClientName(t *testing.T) {
 
 // Connect to local instance of Redis running on the default port.
 func ExampleDial() {
-	c, err := redigox.Dial("tcp", ":6379")
+	c, err := dial("tcp", ":6379")
 	if err != nil {
 		// handle error
 	}
@@ -911,7 +912,7 @@ func ExampleDial() {
 // Connect to local instance of Redis running on the default port using the provided context.
 func ExampleDialContext() {
 	ctx := context.Background()
-	c, err := redigox.DialContext(ctx, "tcp", ":6379")
+	c, err := dialContext(ctx, "tcp", ":6379")
 	if err != nil {
 		// handle error
 	}
@@ -920,7 +921,7 @@ func ExampleDialContext() {
 
 // Connect to remote instance of Redis using a URL.
 func ExampleDialURL() {
-	c, err := redigox.DialURL(os.Getenv("REDIS_URL"))
+	c, err := dialURL(os.Getenv("REDIS_URL"))
 	if err != nil {
 		// handle connection error
 	}
@@ -931,7 +932,7 @@ func ExampleDialURL() {
 // http://redis.io/topics/transactions for information on how Redis handles
 // errors in a transaction.
 func TestExecError(t *testing.T) {
-	c, err := redigox.DialDefaultServer()
+	c, err := DialDefaultServer()
 	if err != nil {
 		t.Fatalf("error connection to database, %v", err)
 	}
@@ -966,9 +967,9 @@ func TestExecError(t *testing.T) {
 		t.Fatalf("EXEC returned error %v", err)
 	}
 
-	vs, err := redigox.Values(v)
+	vs, err := valuesReply(v)
 	if err != nil {
-		t.Fatalf("Values(v) returned error %v", err)
+		t.Fatalf("valuesReply(v) returned error %v", err)
 	}
 
 	if len(vs) != 2 {
@@ -996,9 +997,9 @@ func TestExecError(t *testing.T) {
 		t.Fatalf("EXEC returned error %v", err)
 	}
 
-	vs, err = redigox.Values(v)
+	vs, err = valuesReply(v)
 	if err != nil {
-		t.Fatalf("Values(v) returned error %v", err)
+		t.Fatalf("valuesReply(v) returned error %v", err)
 	}
 
 	if len(vs) != 2 {
@@ -1015,13 +1016,13 @@ func TestExecError(t *testing.T) {
 }
 
 func BenchmarkDoEmpty(b *testing.B) {
-	
-	c, err := redigox.DialDefaultServer()
+
+	c, err := DialDefaultServer()
 	if err != nil {
 		b.Fatal(err)
 	}
 	defer c.Close()
-	
+
 	for b.Loop() {
 		if _, err := c.Do(""); err != nil {
 			b.Fatal(err)
@@ -1030,7 +1031,7 @@ func BenchmarkDoEmpty(b *testing.B) {
 }
 
 func BenchmarkDoPing(b *testing.B) {
-	c, err := redigox.DialDefaultServer()
+	c, err := DialDefaultServer()
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -1104,47 +1105,52 @@ Bjqn3yoLHaoZVvbWOi0C2TCN4FjXjaLNZGifQPbIcaA=
 	clientTLSConfig.RootCAs.AddCert(certificate)
 }
 
-func TestWithTimeout(t *testing.T) {
-	for _, recv := range []bool{true, false} {
-		for _, defaultTimout := range []time.Duration{0, time.Minute} {
-			var buf bytes.Buffer
-			nc := &testConn{Reader: strings.NewReader("+OK\r\n+OK\r\n+OK\r\n+OK\r\n+OK\r\n+OK\r\n+OK\r\n+OK\r\n+OK\r\n+OK\r\n"), Writer: &buf}
-			c, _ := redigox.Dial("", "", redigox.DialReadTimeout(defaultTimout), redigox.DialNetDial(func(network, addr string) (net.Conn, error) { return nc, nil }))
-			for i := 0; i < 4; i++ {
-				var minDeadline, maxDeadline time.Time
+func TestReadDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		dialTimeout time.Duration
+		ctxTimeout  time.Duration
+		want        time.Duration
+	}{
+		{name: "no deadline"},
+		{name: "dial timeout", dialTimeout: time.Minute, want: time.Minute},
+		{name: "context only", ctxTimeout: time.Minute, want: time.Minute},
+		{name: "shorter context", dialTimeout: time.Minute, ctxTimeout: 30 * time.Second, want: 30 * time.Second},
+		{name: "longer context", dialTimeout: time.Minute, ctxTimeout: 2 * time.Minute, want: time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, receive := range []bool{false, true} {
+				raw := &testConn{Reader: strings.NewReader("+OK\r\n"), Writer: io.Discard}
+				conn, err := Dial("tcp", "", DialReadTimeout(tc.dialTimeout),
+					DialNetDial(func(string, string) (net.Conn, error) { return raw, nil }))
+				require.NoError(t, err)
+				t.Cleanup(conn.Close)
 
-				// Alternate between default and specified timeout.
-				var err error
-				if i%2 == 0 {
-					if defaultTimout != 0 {
-						minDeadline = time.Now().Add(defaultTimout)
-					}
-					if recv {
-						_, err = c.Receive()
+				start := time.Now()
+				var result Result
+				if tc.ctxTimeout == 0 {
+					if receive {
+						result = conn.Receive()
 					} else {
-						_, err = c.Do("PING")
-					}
-					require.NoError(t, err)
-					if defaultTimout != 0 {
-						maxDeadline = time.Now().Add(defaultTimout)
+						result = conn.Cmd("PING")
 					}
 				} else {
-					timeout := 10 * time.Minute
-					minDeadline = time.Now().Add(timeout)
-					if recv {
-						_, err = redigox.ReceiveWithTimeout(c, timeout)
+					ctx, cancel := context.WithTimeout(t.Context(), tc.ctxTimeout)
+					if receive {
+						result = conn.ReceiveWithContext(ctx)
 					} else {
-						_, err = redigox.DoWithTimeout(c, timeout, "PING")
+						result = conn.CmdWithContext(ctx, "PING")
 					}
-					require.NoError(t, err)
-					maxDeadline = time.Now().Add(timeout)
+					cancel()
 				}
+				require.NoError(t, result.Err())
 
-				// Expect set deadline in expected range.
-				if nc.readDeadline.Before(minDeadline) || nc.readDeadline.After(maxDeadline) {
-					t.Errorf("recv %v, %d: do deadline error: %v, %v, %v", recv, i, minDeadline, nc.readDeadline, maxDeadline)
+				if tc.want == 0 {
+					require.True(t, raw.readDeadline.IsZero())
+				} else {
+					require.WithinRange(t, raw.readDeadline, start.Add(tc.want), time.Now().Add(tc.want))
 				}
 			}
-		}
+		})
 	}
 }

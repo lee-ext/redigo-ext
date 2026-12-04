@@ -12,14 +12,12 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-package redigox_test
+package redigox
 
 import (
 	"fmt"
 	"reflect"
 	"testing"
-
-	"github.com/gomodule/redigo/redigox"
 )
 
 type valueError struct {
@@ -38,23 +36,23 @@ var replyTests = []struct {
 }{
 	{
 		"values([v1, v2])",
-		ve(redigox.Values([]any{[]byte("v1"), []byte("v2")})),
+		ve(valuesReply([]any{[]byte("v1"), []byte("v2")})),
 		ve([]any{[]byte("v1"), []byte("v2")}, nil),
 	},
 	{
 		"values(nil)",
-		ve(redigox.Values(nil)),
-		ve([]any(nil), redigox.ErrNil),
+		ve(valuesReply(nil)),
+		ve([]any(nil), ErrNil),
 	},
 	{
 		"float64(1.0)",
-		ve(redigox.Float64([]byte("1.0"))),
+		ve(float64Reply([]byte("1.0"))),
 		ve(float64(1.0), nil),
 	},
 	{
 		"float64(nil)",
-		ve(redigox.Float64(nil)),
-		ve(float64(0.0), redigox.ErrNil),
+		ve(float64Reply(nil)),
+		ve(float64(0.0), ErrNil),
 	},
 }
 
@@ -71,12 +69,12 @@ func TestReply(t *testing.T) {
 }
 
 // dial wraps DialDefaultServer() with a more suitable function name for examples.
-func dial() (redigox.Conn, error) {
-	return redigox.DialDefaultServer()
+func dialExample() (connWithContext, error) {
+	return DialDefaultServer()
 }
 
-func ExampleBool() {
-	c, err := dial()
+func Example_replyBool() {
+	c, err := dialExample()
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -92,7 +90,7 @@ func ExampleBool() {
 		fmt.Println(err)
 		return
 	}
-	exists, err := redigox.Bool(reply)
+	exists, err := boolReply(reply)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -103,8 +101,8 @@ func ExampleBool() {
 	// true
 }
 
-func ExampleInt64() {
-	c, err := dial()
+func Example_replyInt64() {
+	c, err := dialExample()
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -121,7 +119,7 @@ func ExampleInt64() {
 		fmt.Println(err)
 		return
 	}
-	n, err := redigox.Int64(reply)
+	n, err := int64Reply(reply)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -132,7 +130,7 @@ func ExampleInt64() {
 		fmt.Println(err)
 		return
 	}
-	n, err = redigox.Int64(reply)
+	n, err = int64Reply(reply)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -144,7 +142,7 @@ func ExampleInt64() {
 }
 
 func ExampleResult_GetSlice() {
-	c, err := dial()
+	c, err := dialExample()
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -156,7 +154,7 @@ func ExampleResult_GetSlice() {
 		fmt.Println(err)
 		return
 	}
-	ints, _, err := redigox.WrapQueryConn(c).Cmd("SMEMBERS", "set_with_integers").GetSlice[int64]()
+	ints, _, err := wrapQueryConn(c).Cmd("SMEMBERS", "set_with_integers").GetSlice[int64]()
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -166,8 +164,8 @@ func ExampleResult_GetSlice() {
 	// []int64{4, 5, 6}
 }
 
-func ExampleString() {
-	c, err := dial()
+func Example_replyString() {
+	c, err := dialExample()
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -184,7 +182,7 @@ func ExampleString() {
 		fmt.Println(err)
 		return
 	}
-	s, err := redigox.String(reply)
+	s, err := stringReply(reply)
 	if err != nil {
 		fmt.Println(err)
 		return

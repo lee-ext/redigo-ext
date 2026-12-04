@@ -1,15 +1,16 @@
-package redistest
+package test
 
 import (
 	"testing"
 
+	"github.com/gomodule/redigo/internal/redistest"
 	"github.com/gomodule/redigo/redigox"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestMockServer(t *testing.T) {
-	s := StartMockServer(t, func(cmd string, args ...string) any {
+	s := redistest.StartMockServer(t, func(cmd string, args ...string) any {
 		return cmd
 	})
 	defer s.Close()
@@ -17,10 +18,9 @@ func TestMockServer(t *testing.T) {
 	c, err := redigox.Dial("tcp", s.Addr)
 	require.NoError(t, err, "Dial")
 
-	defer func() { _ = c.Close() }()
-	reply, err := c.Do("ECHO", "a")
-	require.NoError(t, err, "ECHO")
-	v, err := redigox.String(reply)
+	defer c.Close()
+	v, present, err := c.Cmd("ECHO", "a").Get[string]()
+	require.True(t, present)
 	require.NoError(t, err, "ECHO")
 	assert.Equal(t, "ECHO", v, "Should return the command name")
 }

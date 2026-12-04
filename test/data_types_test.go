@@ -32,7 +32,6 @@ func TestDataTypes(t *testing.T) {
 
 	conn := pool.GetQuery()
 	t.Cleanup(conn.Close)
-	raw := conn.Raw()
 
 	prefix := "redigo:test:" + rand.Text() + ":"
 	keys := make([]any, 0, 7)
@@ -40,8 +39,7 @@ func TestDataTypes(t *testing.T) {
 		if len(keys) == 0 {
 			return
 		}
-		_, err := raw.Do("DEL", keys...)
-		require.NoError(t, err)
+		require.NoError(t, conn.Cmd("DEL", keys...).Err())
 		remaining, present, err := conn.Cmd("EXISTS", keys...).Get[int64]()
 		require.NoError(t, err)
 		require.True(t, present)
@@ -66,7 +64,7 @@ func TestDataTypes(t *testing.T) {
 		require.Equal(t, "hello", value)
 
 		const want int64 = 1 << 62
-		_, err = raw.Do("SET", key, want)
+		err = conn.Cmd("SET", key, want).Err()
 		require.NoError(t, err)
 
 		number, present, err := conn.Cmd("GET", key).Get[int64]()
@@ -77,15 +75,14 @@ func TestDataTypes(t *testing.T) {
 
 	t.Run("hash", func(t *testing.T) {
 		key := keyFor("hash")
-		_, err := raw.Do("HSET", key, "name", "Ada", "role", "admin")
-		require.NoError(t, err)
+		require.NoError(t, conn.Cmd("HSET", key, "name", "Ada", "role", "admin").Err())
 
 		fields, err := conn.Cmd("HGETALL", key).GetMap[string, string]()
 		require.NoError(t, err)
 		require.Equal(t, map[string]string{"name": "Ada", "role": "admin"}, fields)
 
 		numericKey := keyFor("hash:int64")
-		_, err = raw.Do("HSET", numericKey, "balance", int64(-42), "visits", int64(0))
+		err = conn.Cmd("HSET", numericKey, "balance", int64(-42), "visits", int64(0)).Err()
 		require.NoError(t, err)
 
 		numbers, err := conn.Cmd("HGETALL", numericKey).GetMap[string, int64]()
@@ -95,8 +92,7 @@ func TestDataTypes(t *testing.T) {
 
 	t.Run("set", func(t *testing.T) {
 		key := keyFor("set")
-		_, err := raw.Do("SADD", key, "12", "-7", "12")
-		require.NoError(t, err)
+		require.NoError(t, conn.Cmd("SADD", key, "12", "-7", "12").Err())
 
 		members, present, err := conn.Cmd("SMEMBERS", key).GetSlice[string]()
 		require.NoError(t, err)
@@ -111,8 +107,7 @@ func TestDataTypes(t *testing.T) {
 
 	t.Run("zset", func(t *testing.T) {
 		key := keyFor("zset")
-		_, err := raw.Do("ZADD", key, 2.5, "10", 1.25, "20")
-		require.NoError(t, err)
+		require.NoError(t, conn.Cmd("ZADD", key, 2.5, "10", 1.25, "20").Err())
 
 		members, present, err := conn.Cmd("ZRANGE", key, 0, -1).GetSlice[string]()
 		require.NoError(t, err)
@@ -126,8 +121,7 @@ func TestDataTypes(t *testing.T) {
 
 	t.Run("list", func(t *testing.T) {
 		key := keyFor("list")
-		_, err := raw.Do("RPUSH", key, "10", "0", "10")
-		require.NoError(t, err)
+		require.NoError(t, conn.Cmd("RPUSH", key, "10", "0", "10").Err())
 
 		items, present, err := conn.Cmd("LRANGE", key, 0, -1).GetSlice[string]()
 		require.NoError(t, err)
@@ -144,11 +138,10 @@ func TestDataTypes(t *testing.T) {
 		key := keyFor("geo")
 		const palermoLng, palermoLat = 13.361389, 38.115556
 		const cataniaLng, cataniaLat = 15.087269, 37.502669
-		_, err := raw.Do("GEOADD", key,
+		require.NoError(t, conn.Cmd("GEOADD", key,
 			palermoLng, palermoLat, "Palermo",
 			cataniaLng, cataniaLat, "Catania",
-		)
-		require.NoError(t, err)
+		).Err())
 
 		positions, present, err := conn.Cmd("GEOPOS", key, "Palermo", "missing").GetSlice[redigox.GeoPos]()
 		require.NoError(t, err)

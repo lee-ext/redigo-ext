@@ -40,15 +40,15 @@ func main() {
 }
 ```
 
-Share the pool across goroutines and borrow a `QueryConn` with `pool.GetQuery()` for each operation. For a single typed command, `pool.GetQuery().OnceCmd("GET", key).Get[string]()` returns the connection automatically. Close it yourself when you use the same connection for multiple commands. `pool.Do` borrows and returns a connection for one raw command.
+Share the pool across goroutines and borrow a connection with `GetQuery`, `GetPubSub`, or `GetStream` on either a pool or a cluster. Call `Close` after use. Use `pool.GetQueryWithContext(ctx)` to limit how long borrowing a query connection can take. `Dial` and `DialURL` return a direct `QueryConn`.
 
-Use `GetQuery`, `GetPubSub`, and `GetStream` on either a pool or a cluster. Use `pool.GetQueryWithContext(ctx)` to limit how long borrowing a query connection can take.
-
-Use `WrapQueryConn`, `WrapPubSubConn`, or `WrapStreamConn` with a connection returned by `Dial`.
+Use `conn.Cmd(command, args...).Err()` when you only need to check for a command error.
 
 Cleanup errors are written to standard error by default. Use `redigox.SetErrorHandler(func(err error) { log.Print(err) })` to route them to your own logger, or pass `nil` to disable reporting.
 
 `Get[T]` returns a value and a presence flag. Use `GetSlice[T]` for lists of values with per-item presence flags, `GetMap[K, V]` for alternating key-value replies such as `HGETALL`, and the tuple methods for replies with fields of different types.
+
+Use `Result.ScanStruct` or `Result.ScanSlice` when decoding into a Go struct or slice by reflection.
 
 ## Pipelines
 
@@ -79,11 +79,11 @@ for _, key := range keys {
 }
 ```
 
-`Cmd` executes the command immediately, and `Receive` reads the next reply immediately. Both return a `Result` that can be decoded more than once. For a pipeline, flush the batch and read one reply per command in order. Closing a pooled connection can flush pending commands and drain their replies. Use `conn.Raw()` for APIs that require the underlying connection, such as explicit cluster binding.
+`Cmd` executes the command immediately, and `Receive` reads the next reply immediately. Both return a `Result` that can be decoded more than once. For a pipeline, flush the batch and read one reply per command in order. Closing a pooled connection can flush pending commands and drain their replies. Use `conn.Bind(keys...)` to select the cluster node before starting a pipeline or transaction.
 
 ## Pub/Sub
 
-Keep a dedicated connection for subscription events and publish on a separate connection. Read the subscription acknowledgment before depending on message delivery. [Redis Pub/Sub](https://redis.io/docs/latest/develop/pubsub/)
+Keep a dedicated connection for subscriptions and publish on a separate connection. `Receive()` and `ReceiveWithContext(ctx)` each return the next event, which can be a `PubSubMsg`, `Subscribe`, or `PubSubPong`. Use `event.PubSubKind()` for the Redis event name. [Redis Pub/Sub](https://redis.io/docs/latest/develop/pubsub/)
 
 ```go
 sub := pool.GetPubSub()
@@ -94,16 +94,18 @@ if err := sub.Subscribe("orders"); err != nil {
 	return
 }
 for {
-	event, err := sub.Receive(ctx)
+	event, err := sub.ReceiveWithContext(ctx)
 	if err != nil {
 		log.Print(err)
 		return
 	}
 	switch event := event.(type) {
-	case redigox.Subscription:
-		fmt.Println(event.Kind, event.Channel)
-	case redigox.Message:
+	case redigox.PubSubMsg:
 		fmt.Println(event.Channel, string(event.Data))
+	case redigox.Subscribe:
+		fmt.Println(event.PubSubKind(), event.Channel)
+	case redigox.PubSubPong:
+		fmt.Println(event.Data)
 	}
 }
 ```
@@ -125,7 +127,7 @@ if present[0] && present[1] {
 }
 ```
 
-`Eval` returns the same `Result` as `Cmd`. It tries `EVALSHA` first and runs `EVAL` when Redis returns `NOSCRIPT`. Use `EvalWithContext` to pass a deadline or cancellation signal. To queue a script in a pipeline, use `script.Send(conn.Raw(), args...)` and decode the reply with `conn.Receive()`. [EVALSHA](https://redis.io/docs/latest/commands/evalsha/) · [EVAL](https://redis.io/docs/latest/commands/eval/)
+`Eval` returns the same `Result` as `Cmd`. It tries `EVALSHA` first and runs `EVAL` when Redis returns `NOSCRIPT`. Use `EvalWithContext` to pass a deadline or cancellation signal. To queue a script in a pipeline, use `script.Send(conn, args...)` and decode the reply with `conn.Receive()`. [EVALSHA](https://redis.io/docs/latest/commands/evalsha/) · [EVAL](https://redis.io/docs/latest/commands/eval/)
 
 ## Streams
 
@@ -133,8 +135,7 @@ if present[0] && present[1] {
 stream := pool.GetStream()
 defer stream.Close()
 
-batches, err := stream.ReadWithContext(ctx,
-	redigox.StreamReadOptions{Count: 10, Block: time.Second},
+batches, err := stream.ReadWithContext(ctx, 10, time.Second,
 	redigox.StreamCursor{Key: "orders", ID: "0"},
 )
 if err != nil {
@@ -177,9 +178,11 @@ if present {
 }
 ```
 
-`DialCluster` discovers hash slots and creates per-node pools on demand. A connection borrowed with `cluster.GetQuery()` pins to one node. `cluster.Do` follows `MOVED` and `ASK` redirects for a single raw command and releases the connection when finished. Multi-key commands require their keys to share a hash slot. Use a common hash tag such as `{user:42}`.
+`DialCluster` discovers hash slots and creates per-node pools on demand. The first `Cmd` on an unbound cluster query connection follows `MOVED` and `ASK` redirects and retries `TRYAGAIN`. After binding, the connection stays on that node for subsequent commands. Multi-key commands require their keys to share a hash slot. Use a common hash tag such as `{user:42}`.
 
-## Integration tests
+## Tests
+
+Run `go test -race ./...` with `redis-server` available. Integration tests live in `test`, and white-box tests live in `test/testdata`. The runner uses a Go overlay to compile the white-box tests in their original packages. Run the PING benchmark with `go test -v ./test -run '^TestWhitebox$' -whitebox.bench '^BenchmarkDoPing$'`.
 
 The data type, Stream, and Pub/Sub integration tests connect to Redis or Valkey at `127.0.0.1:6379`. Set `REDIGOX_TEST_USERNAME` and `REDIGOX_TEST_PASSWORD` for the `go test ./test` process. The tests skip if both variables are unset and delete any keys they create. [Test source](test)
 

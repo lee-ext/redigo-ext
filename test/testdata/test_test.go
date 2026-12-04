@@ -203,22 +203,22 @@ func DefaultServerAddr() (string, error) {
 
 // DialDefaultServer starts the test server if not already started and dials a
 // connection to the server.
-func DialDefaultServer(options ...DialOption) (Conn, error) {
+func DialDefaultServer(options ...DialOption) (connWithContext, error) {
 	return DialDefaultServerContext(context.Background(), options...)
 }
 
 // DialDefaultServerContext starts the test server if not already started and
 // dials a connection to the server with the given context.
-func DialDefaultServerContext(ctx context.Context, options ...DialOption) (Conn, error) {
+func DialDefaultServerContext(ctx context.Context, options ...DialOption) (connWithContext, error) {
 	addr, err := DefaultServerAddr()
 	if err != nil {
 		return nil, err
 	}
-	c, err := DialContext(ctx, "tcp", addr, append([]DialOption{DialReadTimeout(1 * time.Second), DialWriteTimeout(1 * time.Second)}, options...)...)
+	c, err := dialContext(ctx, "tcp", addr, append([]DialOption{DialReadTimeout(1 * time.Second), DialWriteTimeout(1 * time.Second)}, options...)...)
 	if err != nil {
 		return nil, err
 	}
-	if _, err = DoContext(c, ctx, "FLUSHDB"); err != nil {
+	if _, err = c.DoContext(ctx, "FLUSHDB"); err != nil {
 		return nil, err
 	}
 	return c, nil
@@ -244,4 +244,52 @@ func TestMain(m *testing.M) {
 
 		return m.Run()
 	}())
+}
+
+func dial(network, address string, options ...DialOption) (connWithContext, error) {
+	return dialContext(context.Background(), network, address, options...)
+}
+
+func dialURL(address string, options ...DialOption) (connWithContext, error) {
+	return dialURLContext(context.Background(), address, options...)
+}
+
+func dialTimeout(network, address string, connectTimeout, readTimeout, writeTimeout time.Duration) (connWithContext, error) {
+	return dial(network, address, DialConnectTimeout(connectTimeout), DialReadTimeout(readTimeout), DialWriteTimeout(writeTimeout))
+}
+
+func wrapQueryConn(c connWithContext) QueryConn {
+	return QueryConn{c: c}
+}
+
+func wrapStreamConn(c connWithContext) StreamConn {
+	return StreamConn{c: c}
+}
+
+func newPool(dial func() (connWithContext, error), maxIdle int) *Pool {
+	return &Pool{dialFn: dial, MaxIdle: maxIdle}
+}
+
+func commandOnBorrowed(client interface{ GetQuery() QueryConn }, command string, args ...any) (any, error) {
+	q := client.GetQuery()
+	defer q.Close()
+	return q.Cmd(command, args...).reply()
+}
+
+// retryTestConn lets older low-level tests select a custom retry budget.
+type retryTestConn struct {
+	*clusterConn
+	retry retryConn
+}
+
+func (c retryTestConn) Do(command string, args ...any) (any, error) {
+	return c.retry.do(command, args...)
+}
+
+func newRetryConn(c connWithContext, attempts int, delay time.Duration) (connWithContext, error) {
+	cluster, ok := c.(*clusterConn)
+	if !ok {
+		return nil, errNotClusterConn
+	}
+	return retryTestConn{cluster, retryConn{c: cluster, maxAttempts: attempts, tryAgainDelay: delay}}, nil
 }

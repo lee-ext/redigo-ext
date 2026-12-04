@@ -14,8 +14,9 @@ func TestStream(t *testing.T) {
 	pool := integrationPool(t)
 	key := "redigo:test:stream:" + rand.Text()
 	t.Cleanup(func() {
-		_, err := pool.Do("DEL", key)
-		require.NoError(t, err)
+		conn := pool.GetQuery()
+		defer conn.Close()
+		require.NoError(t, conn.Cmd("DEL", key).Err())
 	})
 	stream := pool.GetStream()
 	defer stream.Close()
@@ -41,12 +42,11 @@ func TestStream(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	options := redigox.StreamReadOptions{Count: 1}
-	batches, err := stream.ReadWithContext(ctx, options, redigox.StreamCursor{Key: key, ID: "0"})
+	batches, err := stream.ReadWithContext(ctx, 1, 0, redigox.StreamCursor{Key: key, ID: "0"})
 	require.NoError(t, err)
 	require.Equal(t, []redigox.StreamRes{{Name: key, Messages: messages}}, batches)
 
-	batches, err = stream.ReadGroupWithContext(ctx, group, "worker-1", options,
+	batches, err = stream.ReadGroupWithContext(ctx, group, "worker-1", 1, 0,
 		redigox.StreamCursor{Key: key, ID: ">"})
 	require.NoError(t, err)
 	require.Equal(t, []redigox.StreamRes{{Name: key, Messages: messages}}, batches)

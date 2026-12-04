@@ -24,9 +24,9 @@ import (
 // ErrNil indicates that a reply value is nil.
 var ErrNil = errors.New("redigox: nil returned")
 
-// Int32 converts an integer reply, returning strconv.ErrRange outside the int32 range.
-func Int32(reply any) (int32, error) {
-	value, err := Int64(reply)
+// int32Reply converts an integer reply, returning strconv.ErrRange outside the int32 range.
+func int32Reply(reply any) (int32, error) {
+	value, err := int64Reply(reply)
 	if err != nil {
 		return 0, err
 	}
@@ -36,14 +36,14 @@ func Int32(reply any) (int32, error) {
 	return int32(value), nil
 }
 
-// Int64 converts a command reply to an int64 as follows:
+// int64Reply converts a command reply to an int64 as follows:
 //
 //	Reply type    Result
 //	integer       reply, nil
 //	bulk string   parsed reply, nil
 //	nil           0, ErrNil
 //	other         0, error
-func Int64(reply any) (int64, error) {
+func int64Reply(reply any) (int64, error) {
 	switch reply := reply.(type) {
 	case int64:
 		return reply, nil
@@ -58,13 +58,13 @@ func Int64(reply any) (int64, error) {
 	return 0, fmt.Errorf("redigox: unexpected type for Int64, got type %T", reply)
 }
 
-// Float64 converts a command reply to a float64 as follows:
+// float64Reply converts a command reply to a float64 as follows:
 //
 //	Reply type    Result
 //	bulk string   parsed reply, nil
 //	nil           0, ErrNil
 //	other         0, error
-func Float64(reply any) (float64, error) {
+func float64Reply(reply any) (float64, error) {
 	switch reply := reply.(type) {
 	case []byte:
 		n, err := strconv.ParseFloat(string(reply), 64)
@@ -77,14 +77,14 @@ func Float64(reply any) (float64, error) {
 	return 0, fmt.Errorf("redigox: unexpected type for Float64, got type %T", reply)
 }
 
-// String converts a command reply to a string as follows:
+// stringReply converts a command reply to a string as follows:
 //
 //	Reply type      Result
 //	bulk string     string(reply), nil
 //	simple string   reply, nil
 //	nil             "",  ErrNil
 //	other           "",  error
-func String(reply any) (string, error) {
+func stringReply(reply any) (string, error) {
 	switch reply := reply.(type) {
 	case []byte:
 		return string(reply), nil
@@ -98,14 +98,14 @@ func String(reply any) (string, error) {
 	return "", fmt.Errorf("redigox: unexpected type for String, got type %T", reply)
 }
 
-// Bytes converts a command reply to a byte slice as follows:
+// bytesReply converts a command reply to a byte slice as follows:
 //
 //	Reply type      Result
 //	bulk string     reply, nil
 //	simple string   []byte(reply), nil
 //	nil             nil, ErrNil
 //	other           nil, error
-func Bytes(reply any) ([]byte, error) {
+func bytesReply(reply any) ([]byte, error) {
 	switch reply := reply.(type) {
 	case []byte:
 		return reply, nil
@@ -119,14 +119,14 @@ func Bytes(reply any) ([]byte, error) {
 	return nil, fmt.Errorf("redigox: unexpected type for Bytes, got type %T", reply)
 }
 
-// Bool converts a command reply to a bool as follows:
+// boolReply converts a command reply to a bool as follows:
 //
 //	Reply type      Result
 //	integer         value != 0, nil
 //	bulk string     strconv.ParseBool(reply)
 //	nil             false, ErrNil
 //	other           false, error
-func Bool(reply any) (bool, error) {
+func boolReply(reply any) (bool, error) {
 	switch reply := reply.(type) {
 	case int64:
 		return reply != 0, nil
@@ -140,13 +140,13 @@ func Bool(reply any) (bool, error) {
 	return false, fmt.Errorf("redigox: unexpected type for Bool, got type %T", reply)
 }
 
-// Values converts a command reply to a slice of reply values as follows:
+// valuesReply converts a command reply to a slice of reply values as follows:
 //
 //	Reply type      Result
 //	array           reply, nil
 //	nil             nil, ErrNil
 //	other           nil, error
-func Values(reply any) ([]any, error) {
+func valuesReply(reply any) ([]any, error) {
 	switch reply := reply.(type) {
 	case []any:
 		return reply, nil

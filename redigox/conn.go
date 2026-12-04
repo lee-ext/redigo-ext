@@ -29,11 +29,7 @@ import (
 	"time"
 )
 
-var (
-	_ ConnWithTimeout = (*conn)(nil)
-)
-
-// conn is the low-level implementation of Conn
+// conn is the low-level implementation of connection
 type conn struct {
 	// Shared
 	mu      sync.Mutex
@@ -55,17 +51,6 @@ type conn struct {
 
 	// Scratch space for formatting integers and floats.
 	numScratch [40]byte
-}
-
-// DialTimeout acts like Dial but takes timeouts for establishing the
-// connection to the server, writing a command and reading a reply.
-//
-// Deprecated: Use Dial with options instead.
-func DialTimeout(network, address string, connectTimeout, readTimeout, writeTimeout time.Duration) (Conn, error) {
-	return Dial(network, address,
-		DialConnectTimeout(connectTimeout),
-		DialReadTimeout(readTimeout),
-		DialWriteTimeout(writeTimeout))
 }
 
 // DialOption specifies an option for dialing a Redis server.
@@ -208,7 +193,7 @@ func DialUseTLS(useTLS bool) DialOption {
 
 // Dial connects to the Redis server at the given network and
 // address using the specified options.
-func Dial(network, address string, options ...DialOption) (Conn, error) {
+func Dial(network, address string, options ...DialOption) (QueryConn, error) {
 	return DialContext(context.Background(), network, address, options...)
 }
 
@@ -220,7 +205,12 @@ func (tlsHandshakeTimeoutError) Error() string   { return "TLS handshake timeout
 
 // DialContext connects to the Redis server at the given network and
 // address using the specified options and context.
-func DialContext(ctx context.Context, network, address string, options ...DialOption) (Conn, error) {
+func DialContext(ctx context.Context, network, address string, options ...DialOption) (QueryConn, error) {
+	c, err := dialContext(ctx, network, address, options...)
+	return QueryConn{c: c}, err
+}
+
+func dialContext(ctx context.Context, network, address string, options ...DialOption) (connWithContext, error) {
 	do := dialOptions{
 		dialer: &net.Dialer{
 			Timeout:   time.Second * 30,
@@ -276,13 +266,7 @@ func DialContext(ctx context.Context, network, address string, options ...DialOp
 		netConn = tlsConn
 	}
 
-	c := &conn{
-		conn:         netConn,
-		bw:           bufio.NewWriter(netConn),
-		br:           bufio.NewReader(netConn),
-		readTimeout:  do.readTimeout,
-		writeTimeout: do.writeTimeout,
-	}
+	c := newConn(netConn, do.readTimeout, do.writeTimeout)
 
 	if do.password != "" {
 		authArgs := make([]any, 0, 2)
@@ -322,16 +306,19 @@ func (c *conn) abortDial() {
 var pathDBRegexp = regexp.MustCompile(`/(\d*)\z`)
 
 // DialURL wraps DialURLContext using context.Background.
-func DialURL(rawurl string, options ...DialOption) (Conn, error) {
-	ctx := context.Background()
-
-	return DialURLContext(ctx, rawurl, options...)
+func DialURL(rawurl string, options ...DialOption) (QueryConn, error) {
+	return DialURLContext(context.Background(), rawurl, options...)
 }
 
 // DialURLContext connects to a Redis server at the given URL using the Redis
 // URI scheme. URLs should follow the draft IANA specification for the
 // scheme (https://www.iana.org/assignments/uri-schemes/prov/redis).
-func DialURLContext(ctx context.Context, rawurl string, options ...DialOption) (Conn, error) {
+func DialURLContext(ctx context.Context, rawurl string, options ...DialOption) (QueryConn, error) {
+	c, err := dialURLContext(ctx, rawurl, options...)
+	return QueryConn{c: c}, err
+}
+
+func dialURLContext(ctx context.Context, rawurl string, options ...DialOption) (connWithContext, error) {
 	u, err := url.Parse(rawurl)
 	if err != nil {
 		return nil, err
@@ -392,11 +379,11 @@ func DialURLContext(ctx context.Context, rawurl string, options ...DialOption) (
 
 	options = append(options, DialUseTLS(u.Scheme == "rediss" || u.Scheme == "valkeys"))
 
-	return DialContext(ctx, "tcp", address, options...)
+	return dialContext(ctx, "tcp", address, options...)
 }
 
-// NewConn returns a new Redigo connection for the given net connection.
-func NewConn(netConn net.Conn, readTimeout, writeTimeout time.Duration) Conn {
+// newConn returns a new Redigo connection for the given net connection.
+func newConn(netConn net.Conn, readTimeout, writeTimeout time.Duration) *conn {
 	return &conn{
 		conn:         netConn,
 		bw:           bufio.NewWriter(netConn),
@@ -703,7 +690,7 @@ func (c *conn) Flush() error {
 }
 
 func (c *conn) Receive() (any, error) {
-	return c.ReceiveWithTimeout(c.readTimeout)
+	return c.receiveWithReadTimeout(c.readTimeout)
 }
 
 func (c *conn) ReceiveContext(ctx context.Context) (any, error) {
@@ -726,7 +713,7 @@ func (c *conn) ReceiveContext(ctx context.Context) (any, error) {
 	go func() {
 		defer close(endch)
 
-		r, e = c.ReceiveWithTimeout(realTimeout)
+		r, e = c.receiveWithReadTimeout(realTimeout)
 	}()
 	select {
 	case <-ctx.Done():
@@ -736,7 +723,7 @@ func (c *conn) ReceiveContext(ctx context.Context) (any, error) {
 	}
 }
 
-func (c *conn) ReceiveWithTimeout(timeout time.Duration) (reply any, err error) {
+func (c *conn) receiveWithReadTimeout(timeout time.Duration) (reply any, err error) {
 	var deadline time.Time
 	if timeout != 0 {
 		deadline = time.Now().Add(timeout)
@@ -767,7 +754,7 @@ func (c *conn) ReceiveWithTimeout(timeout time.Duration) (reply any, err error) 
 }
 
 func (c *conn) Do(cmd string, args ...any) (any, error) {
-	return c.DoWithTimeout(c.readTimeout, cmd, args...)
+	return c.doWithReadTimeout(c.readTimeout, cmd, args...)
 }
 
 func (c *conn) DoContext(ctx context.Context, cmd string, args ...any) (any, error) {
@@ -790,7 +777,7 @@ func (c *conn) DoContext(ctx context.Context, cmd string, args ...any) (any, err
 	go func() {
 		defer close(endch)
 
-		r, e = c.DoWithTimeout(realTimeout, cmd, args...)
+		r, e = c.doWithReadTimeout(realTimeout, cmd, args...)
 	}()
 	select {
 	case <-ctx.Done():
@@ -800,7 +787,7 @@ func (c *conn) DoContext(ctx context.Context, cmd string, args ...any) (any, err
 	}
 }
 
-func (c *conn) DoWithTimeout(readTimeout time.Duration, cmd string, args ...any) (any, error) {
+func (c *conn) doWithReadTimeout(readTimeout time.Duration, cmd string, args ...any) (any, error) {
 	c.mu.Lock()
 	pending := c.pending
 	c.pending = 0

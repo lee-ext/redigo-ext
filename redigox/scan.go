@@ -311,21 +311,21 @@ func convertAssign(d any, s any) (err error) {
 	return
 }
 
-// Scan copies from src to the values pointed at by dest.
+// scanReply copies from src to the values pointed at by dest.
 //
-// Scan uses RedisScan if available otherwise:
+// scanReply uses RedisScan if available otherwise:
 //
 // The values pointed at by dest must be an integer, float, boolean, string,
-// []byte, any or slices of these types. Scan uses the standard strconv
+// []byte, any or slices of these types. scanReply uses the standard strconv
 // package to convert bulk strings to numeric and boolean types.
 //
 // If a dest value is nil, then the corresponding src value is skipped.
 //
 // If a src element is nil, then the corresponding dest value is not modified.
 //
-// To enable easy use of Scan in a loop, Scan returns the slice of src
+// To enable easy use of scanReply in a loop, scanReply returns the slice of src
 // following the copied values.
-func Scan(src []any, dest ...any) ([]any, error) {
+func scanReply(src []any, dest ...any) ([]any, error) {
 	if len(src) < len(dest) {
 		return nil, errors.New("redigox.Scan: array short")
 	}
@@ -471,7 +471,7 @@ func structSpecForType(t reflect.Type) (*structSpec, error) {
 
 var errScanStructValue = errors.New("redigox.ScanStruct: value must be non-nil pointer to a struct")
 
-// ScanStruct scans alternating names and values from src to a struct. The
+// ScanStruct scans alternating names and values from the result to a struct. The
 // HGETALL and CONFIG GET commands return replies in this format.
 //
 // ScanStruct uses exported field names to match values in the response. Use
@@ -482,12 +482,19 @@ var errScanStructValue = errors.New("redigox.ScanStruct: value must be non-nil p
 // Fields with the tag redis:"-" are ignored.
 //
 // Each field uses RedisScan if available otherwise:
-// Integer, float, boolean, string and []byte fields are supported. Scan uses the
+// Integer, float, boolean, string and []byte fields are supported. scanReply uses the
 // standard strconv package to convert bulk string values to numeric and
 // boolean types.
 //
 // If a src element is nil, then the corresponding field is not modified.
-func ScanStruct(src []any, dest any) error {
+func (r Result) ScanStruct(dest any) error {
+	src, present, err := r.arrayReply()
+	if err != nil {
+		return err
+	}
+	if !present {
+		return ErrNil
+	}
 	d := reflect.ValueOf(dest)
 	if d.Kind() != reflect.Ptr || d.IsNil() {
 		return errScanStructValue
@@ -547,7 +554,7 @@ var (
 	errScanSliceValue = errors.New("redigox.ScanSlice: dest must be non-nil pointer to a struct")
 )
 
-// ScanSlice scans src to the slice pointed to by dest.
+// ScanSlice scans an array result to the slice pointed to by dest.
 //
 // If the target is a slice of types which implement Scanner then the custom
 // RedisScan method is used otherwise the following rules apply:
@@ -557,7 +564,14 @@ var (
 //
 // Struct fields must be integer, float, boolean or string values. All struct
 // fields are used unless a subset is specified using fieldNames.
-func ScanSlice(src []any, dest any, fieldNames ...string) error {
+func (r Result) ScanSlice(dest any, fieldNames ...string) error {
+	src, present, err := r.arrayReply()
+	if err != nil {
+		return err
+	}
+	if !present {
+		return ErrNil
+	}
 	d := reflect.ValueOf(dest)
 	if d.Kind() != reflect.Ptr || d.IsNil() {
 		return errScanSliceValue
@@ -599,7 +613,7 @@ func ScanSlice(src []any, dest any, fieldNames ...string) error {
 		for i, name := range fieldNames {
 			fss[i] = ss.m[name]
 			if fss[i] == nil {
-				return fmt.Errorf("redigox.ScanSlice: ScanSlice bad field name %s", name)
+				return fmt.Errorf("redigox.ScanSlice: scanSlice bad field name %s", name)
 			}
 		}
 	}
@@ -651,7 +665,7 @@ func (args Args) Add(value ...any) Args {
 //
 // Structs are flattened by appending the alternating names and values of
 // exported fields to args. If v is a nil struct pointer, then nothing is
-// appended. The 'redis' field tag overrides struct field names. See ScanStruct
+// appended. The 'redis' field tag overrides struct field names. See scanStruct
 // for more information on the use of the 'redis' field tag.
 //
 // Other types are appended to args as is.

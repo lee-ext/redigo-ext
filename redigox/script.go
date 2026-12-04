@@ -82,34 +82,29 @@ func (q QueryConn) EvalWithContext(ctx context.Context, script *Script, keysAndA
 	if err := ctx.Err(); err != nil {
 		return Result{value: err}
 	}
-	conn, ok := q.c.(ConnWithContext)
-	if !ok {
-		return Result{value: errContextNotSupported}
-	}
-	reply, err := conn.DoContext(ctx, "EVALSHA", script.args(script.hash, keysAndArgs)...)
+	reply, err := q.c.DoContext(ctx, "EVALSHA", script.args(script.hash, keysAndArgs)...)
 	if err == nil || !strings.HasPrefix(err.Error(), "NOSCRIPT ") {
 		return receivedResult(reply, err)
 	}
 	if err := ctx.Err(); err != nil {
 		return Result{value: err}
 	}
-	return receivedResult(conn.DoContext(ctx, "EVAL", script.args(script.src, keysAndArgs)...))
+	return receivedResult(q.c.DoContext(ctx, "EVAL", script.args(script.src, keysAndArgs)...))
 }
 
 // SendHash evaluates the script without waiting for the reply. The script is
 // evaluated with the EVALSHA command. The application must ensure that the
 // script is loaded by a previous call to Send, QueryConn.Eval, or Load.
-func (s *Script) SendHash(c Conn, keysAndArgs ...any) error {
-	return c.Send("EVALSHA", s.args(s.hash, keysAndArgs)...)
+func (s *Script) SendHash(q QueryConn, keysAndArgs ...any) error {
+	return q.Send("EVALSHA", s.args(s.hash, keysAndArgs)...)
 }
 
 // Send evaluates the script without waiting for the reply.
-func (s *Script) Send(c Conn, keysAndArgs ...any) error {
-	return c.Send("EVAL", s.args(s.src, keysAndArgs)...)
+func (s *Script) Send(q QueryConn, keysAndArgs ...any) error {
+	return q.Send("EVAL", s.args(s.src, keysAndArgs)...)
 }
 
 // Load loads the script without evaluating it.
-func (s *Script) Load(c Conn) error {
-	_, err := c.Do("SCRIPT", "LOAD", s.src)
-	return err
+func (s *Script) Load(q QueryConn) error {
+	return q.Cmd("SCRIPT", "LOAD", s.src).Err()
 }

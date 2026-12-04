@@ -8,7 +8,7 @@ import (
 )
 
 type cleanupTestConn struct {
-	Conn
+	connWithContext
 	do       func(command string) (any, error)
 	closeErr error
 }
@@ -25,7 +25,7 @@ func TestQueryConnReportsCloseErrors(t *testing.T) {
 
 	closeErr := errors.New("close failed")
 	commandErr := Error("ERR command failed")
-	conn := WrapQueryConn(cleanupTestConn{
+	conn := wrapQueryConn(cleanupTestConn{
 		do: func(command string) (any, error) {
 			if command == "FAIL" {
 				return nil, commandErr
@@ -34,18 +34,17 @@ func TestQueryConnReportsCloseErrors(t *testing.T) {
 		},
 		closeErr: closeErr,
 	})
+	require.ErrorIs(t, conn.Cmd("FAIL").Err(), commandErr)
 	conn.Close()
-	require.Len(t, reported, 3)
-	for range 3 {
-		require.ErrorIs(t, <-reported, closeErr)
-	}
+	require.Len(t, reported, 1)
+	require.ErrorIs(t, <-reported, closeErr)
 
 	SetErrorHandler(nil)
 	conn.Close()
 	require.Empty(t, reported)
 }
 
-func TestPoolDoReportsDiscardError(t *testing.T) {
+func TestPoolQueryReportsDiscardError(t *testing.T) {
 	previous := errorHandler.Load()
 	t.Cleanup(func() { errorHandler.Store(previous) })
 	reported := make(chan error, 2)
@@ -53,14 +52,14 @@ func TestPoolDoReportsDiscardError(t *testing.T) {
 
 	closeErr := errors.New("discard failed")
 	p := &Pool{
-		Dial: func() (Conn, error) {
+		dialFn: func() (connWithContext, error) {
 			return cleanupTestConn{
 				do:       func(string) (any, error) { return "PONG", nil },
 				closeErr: closeErr,
 			}, nil
 		},
 	}
-	reply, err := p.Do("PING")
+	reply, err := commandOnBorrowed(p, "PING")
 	require.NoError(t, err)
 	require.Equal(t, "PONG", reply)
 	require.Zero(t, p.ActiveCount())
@@ -72,7 +71,7 @@ func TestClusterDiscardsConnectionOnModeError(t *testing.T) {
 	modeErr := Error("ERR mode failed")
 	p := &Pool{
 		MaxIdle: 1,
-		Dial: func() (Conn, error) {
+		dialFn: func() (connWithContext, error) {
 			return cleanupTestConn{do: func(string) (any, error) { return nil, modeErr }}, nil
 		},
 	}
@@ -83,7 +82,7 @@ func TestClusterDiscardsConnectionOnModeError(t *testing.T) {
 	require.Nil(t, conn)
 	require.Zero(t, p.ActiveCount())
 
-	bound := &ClusterConn{rc: p.GetQuery().Raw(), readOnly: true}
+	bound := &clusterConn{rc: p.GetQuery().c, readOnly: true}
 	require.ErrorIs(t, bound.Close(), modeErr)
 	require.Zero(t, p.ActiveCount())
 }

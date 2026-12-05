@@ -15,7 +15,7 @@ type QueryConn struct {
 
 // Close closes or returns the underlying connection. A pooled connection
 // may flush buffered commands and drain their replies before it is returned.
-// Errors are reported through the handler configured by SetErrorHandler.
+// Errors are logged through the handler configured by SetErrLog.
 func (q QueryConn) Close() {
 	closeConn(q.c)
 }

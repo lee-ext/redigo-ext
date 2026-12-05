@@ -46,7 +46,7 @@ Connections use RESP2 by default. Pass `redix.DialProtocol(redix.RESP3)` to `Dia
 
 Use `conn.Cmd(command, args...).Err()` when you only need to check for a command error.
 
-Cleanup errors are written to standard error by default. Use `redix.SetErrorHandler(func(err error) { log.Print(err) })` to route them to your own logger, or pass `nil` to disable reporting.
+Cleanup and background errors are written to standard error by default. Use `redix.SetErrLog(func(err error) { log.Print(err) })` to route them to your own logger, or pass `nil` to disable error logging.
 
 `Get[T]` returns a value and a presence flag. `MGet[T]` decodes an array of values with per-item presence flags. `GetT2` through `GetT8` decode one tuple. `MGetT2` through `MGetT8` decode nested rows, while `MGetT2Flat` through `MGetT8Flat` group a flat array into rows. Each tuple has per-field presence flags.
 

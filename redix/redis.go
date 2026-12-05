@@ -57,7 +57,7 @@ var errNoConn = errors.New("redix: no connection")
 
 func closeConn(c connWithContext) {
 	if c != nil {
-		reportError(c.Close())
+		reportErr(c.Close())
 	}
 }
 

@@ -84,7 +84,7 @@ func (rc *retryConn) redirect(redirect *redirError, asking bool) error {
 	if c.err != nil {
 		err := c.err
 		c.mu.Unlock()
-		reportError(conn.Close())
+		reportErr(conn.Close())
 		return err
 	}
 	c.rc, c.boundAddr, c.readOnly = conn, addr, readOnly

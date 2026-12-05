@@ -21,10 +21,10 @@ func (c cleanupTestConn) Close() error { return c.closeErr }
 func (cleanupTestConn) Err() error     { return nil }
 
 func TestQueryConnReportsCloseErrors(t *testing.T) {
-	previous := errorHandler.Load()
-	t.Cleanup(func() { errorHandler.Store(previous) })
+	previous := errLog.Load()
+	t.Cleanup(func() { errLog.Store(previous) })
 	reported := make(chan error, 4)
-	SetErrorHandler(func(err error) { reported <- err })
+	SetErrLog(func(err error) { reported <- err })
 
 	closeErr := errors.New("close failed")
 	commandErr := Error("ERR command failed")
@@ -42,16 +42,16 @@ func TestQueryConnReportsCloseErrors(t *testing.T) {
 	require.Len(t, reported, 1)
 	require.ErrorIs(t, <-reported, closeErr)
 
-	SetErrorHandler(nil)
+	SetErrLog(nil)
 	conn.Close()
 	require.Empty(t, reported)
 }
 
 func TestPoolQueryReportsDiscardError(t *testing.T) {
-	previous := errorHandler.Load()
-	t.Cleanup(func() { errorHandler.Store(previous) })
+	previous := errLog.Load()
+	t.Cleanup(func() { errLog.Store(previous) })
 	reported := make(chan error, 2)
-	SetErrorHandler(func(err error) { reported <- err })
+	SetErrLog(func(err error) { reported <- err })
 
 	closeErr := errors.New("discard failed")
 	p := &Pool{

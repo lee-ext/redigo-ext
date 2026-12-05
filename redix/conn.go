@@ -262,7 +262,7 @@ func dialContext(ctx context.Context, network, address string, options ...DialOp
 		if tlsConfig.ServerName == "" {
 			host, _, err := net.SplitHostPort(address)
 			if err != nil {
-				reportError(netConn.Close())
+				reportErr(netConn.Close())
 				return nil, err
 			}
 			tlsConfig.ServerName = host
@@ -281,7 +281,7 @@ func dialContext(ctx context.Context, network, address string, options ...DialOp
 		}()
 		if err := <-errc; err != nil {
 			// Timeout or Handshake error.
-			reportError(netConn.Close())
+			reportErr(netConn.Close())
 			return nil, err
 		}
 
@@ -357,7 +357,7 @@ func (c *conn) hello(ctx context.Context, username, password, clientName string)
 
 func (c *conn) abortDial() {
 	if c.Err() == nil {
-		reportError(c.Close())
+		reportErr(c.Close())
 	}
 }
 
@@ -473,7 +473,7 @@ func (c *conn) fatal(err error) error {
 		closeErr = c.conn.Close()
 	}
 	c.mu.Unlock()
-	reportError(closeErr)
+	reportErr(closeErr)
 	return err
 }
 

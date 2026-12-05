@@ -106,12 +106,12 @@ func DialPool(network, address string, options ...DialOption) (*Pool, error) {
 	pool := newDialPool(network, address, options...)
 	conn, err := pool.getContext(context.Background())
 	if err != nil {
-		reportError(pool.Close())
+		reportErr(pool.Close())
 		return nil, err
 	}
 	if err := conn.Close(); err != nil {
-		reportError(err)
-		reportError(pool.Close())
+		reportErr(err)
+		reportErr(pool.Close())
 		return nil, err
 	}
 	return pool, nil
@@ -189,7 +189,7 @@ func (p *Pool) getContext(ctx context.Context) (connWithContext, error) {
 			pc := p.idle.back
 			p.idle.popBack()
 			p.mu.Unlock()
-			reportError(pc.c.Close())
+			reportErr(pc.c.Close())
 			p.mu.Lock()
 			p.active--
 		}
@@ -205,7 +205,7 @@ func (p *Pool) getContext(ctx context.Context) (connWithContext, error) {
 			(p.MaxConnLifetime == 0 || nowFunc().Sub(pc.created) < p.MaxConnLifetime) {
 			return &activeConn{p: p, pc: pc}, nil
 		}
-		reportError(pc.c.Close())
+		reportErr(pc.c.Close())
 		p.mu.Lock()
 		p.active--
 	}
@@ -303,7 +303,7 @@ func (p *Pool) Close() error {
 	}
 	p.mu.Unlock()
 	for ; pc != nil; pc = pc.next {
-		reportError(pc.c.Close())
+		reportErr(pc.c.Close())
 	}
 	return nil
 }

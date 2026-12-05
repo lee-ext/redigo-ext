@@ -20,20 +20,20 @@ import (
 	"sync/atomic"
 )
 
-var errorHandler atomic.Pointer[func(error)]
+var errLog atomic.Pointer[func(error)]
 
-// SetErrorHandler sets the handler for cleanup and background errors.
+// SetErrLog sets the handler for cleanup and background errors.
 // By default, errors are written to standard error.
 // A nil handler disables reporting. The handler may be called concurrently.
-func SetErrorHandler(handler func(error)) {
-	errorHandler.Store(&handler)
+func SetErrLog(handler func(error)) {
+	errLog.Store(&handler)
 }
 
-func reportError(err error) {
+func reportErr(err error) {
 	if err == nil {
 		return
 	}
-	if handler := errorHandler.Load(); handler == nil {
+	if handler := errLog.Load(); handler == nil {
 		// Reporting a stderr failure here would recurse into the same handler.
 		_, _ = fmt.Fprintln(os.Stderr, err)
 	} else if *handler != nil {

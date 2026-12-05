@@ -92,7 +92,7 @@ func DialCluster(startupNodes []string, options ...DialOption) (*Cluster, error)
 		},
 	}
 	if err := cluster.Refresh(); err != nil {
-		reportError(cluster.Close())
+		reportErr(cluster.Close())
 		return nil, err
 	}
 	return cluster, nil
@@ -158,7 +158,7 @@ func (c *Cluster) refresh() error {
 		c.mu.Unlock()
 
 		for _, pool := range unused {
-			reportError(pool.Close())
+			reportErr(pool.Close())
 		}
 		if c.LayoutRefresh != nil {
 			c.LayoutRefresh(old, mapping)
@@ -180,7 +180,7 @@ func (c *Cluster) reportBackgroundError(source BgErrorSrc, err error) {
 		c.BgError(source, err)
 		return
 	}
-	reportError(err)
+	reportErr(err)
 }
 
 func (c *Cluster) refreshNodes() []string {
@@ -248,7 +248,7 @@ func (c *Cluster) getClusterSlots(addr string) ([]slotMapping, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer func() { reportError(conn.Close()) }()
+	defer func() { reportErr(conn.Close()) }()
 
 	reply, err := conn.Do("CLUSTER", "SLOTS")
 	if err != nil {
@@ -342,7 +342,7 @@ func (c *Cluster) getConnForAddr(addr string, forceDial bool) (connWithContext, 
 	c.mu.Lock()
 	if err := c.err; err != nil {
 		c.mu.Unlock()
-		reportError(pool.Close())
+		reportErr(pool.Close())
 		return nil, err
 	}
 	if p = c.pools[addr]; p == nil {
@@ -354,7 +354,7 @@ func (c *Cluster) getConnForAddr(addr string, forceDial bool) (connWithContext, 
 	}
 	c.mu.Unlock()
 	if p != pool {
-		reportError(pool.Close())
+		reportErr(pool.Close())
 	}
 	return c.getFromPool(p)
 }
@@ -371,7 +371,7 @@ func (c *Cluster) getFromPool(p *Pool) (connWithContext, error) {
 		return nil, err
 	}
 	if err := conn.Err(); err != nil {
-		reportError(conn.Close())
+		reportErr(conn.Close())
 		return nil, err
 	}
 	return conn, nil
@@ -410,7 +410,7 @@ func (c *Cluster) getNodeConn(addr string, forceDial, readOnly bool) (connWithCo
 		return conn, err
 	}
 	if _, err := conn.Do("READONLY"); err != nil {
-		reportError(discardConn(conn))
+		reportErr(discardConn(conn))
 		return nil, err
 	}
 	return conn, nil
@@ -527,7 +527,7 @@ func (c *Cluster) Close() error {
 
 	// Once closed, pools stays available for Stats and is no longer modified.
 	for _, pool := range pools {
-		reportError(pool.Close())
+		reportErr(pool.Close())
 	}
 	return nil
 }

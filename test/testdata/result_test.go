@@ -89,9 +89,11 @@ func TestResultTupleWideAndFieldErrors(t *testing.T) {
 }
 
 func TestResultMapShapes(t *testing.T) {
-	nested := resultFromTestReply([]any{[]any{"a", int64(42)}, []any{"b", nil}, []any{"a", int64(7)}}, nil)
-	flat := resultFromTestReply([]any{"a", int64(42), "b", nil, "a", int64(7)}, nil)
-	want := map[string]int64{"a": 7, "b": 0}
+	nested := resultFromTestReply([]any{
+		[]any{"a", int64(42)}, []any{"b", nil}, []any{nil, int64(7)}, []any{"a", int64(7)}, []any{"", int64(0)},
+	}, nil)
+	flat := resultFromTestReply([]any{"a", int64(42), "b", nil, nil, int64(7), "a", int64(7), "", int64(0)}, nil)
+	want := map[string]int64{"a": 7, "": 0}
 	got, err := nested.GetMap[string, int64]()
 	require.NoError(t, err)
 	require.Equal(t, want, got)
@@ -103,10 +105,10 @@ func TestResultMapShapes(t *testing.T) {
 	require.ErrorContains(t, err, "map row 0")
 	_, err = nested.GetMapFlat[string, int64]()
 	require.ErrorContains(t, err, "expected a multiple of 2")
-	_, err = resultFromTestReply([]any{[]any{nil, int64(7)}}, nil).GetMap[string, int64]()
-	require.ErrorContains(t, err, "map key 0 is null")
-	_, err = resultFromTestReply([]any{nil, int64(7)}, nil).GetMapFlat[string, int64]()
-	require.ErrorContains(t, err, "map key 0 is null")
+	_, err = resultFromTestReply([]any{[]any{"key", "null"}}, nil).GetMap[string, int64]()
+	require.ErrorContains(t, err, "tuple field 1")
+	_, err = resultFromTestReply([]any{"key", "null"}, nil).GetMapFlat[string, int64]()
+	require.ErrorContains(t, err, "tuple field 1")
 
 	for _, reply := range []any{nil, []any{}} {
 		result := resultFromTestReply(reply, nil)

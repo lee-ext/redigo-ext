@@ -205,10 +205,10 @@ func TestRESP3MapConversions(t *testing.T) {
 	result := receivedResult(readRESP3(bufio.NewReader(strings.NewReader(wire))))
 	values, err := result.GetMap[string, Value]()
 	require.NoError(t, err)
-	require.Len(t, values, 2)
+	require.Len(t, values, 1)
 	require.Equal(t, payload, string(values["payload"].raw))
 	require.Same(t, &result.data.raw[len(header)], &values["payload"].raw[0])
-	require.Equal(t, KindInvalid, values["missing"].Kind())
+	require.NotContains(t, values, "missing")
 
 	badFields := receivedResult(readRESP3(bufio.NewReader(strings.NewReader("%1\r\n+key\r\n+value\r\n"))))
 	_, err = badFields.GetMap[int64, float64]()
@@ -216,8 +216,9 @@ func TestRESP3MapConversions(t *testing.T) {
 	require.ErrorContains(t, err, "tuple field 1")
 
 	nullKey := receivedResult(readRESP3(bufio.NewReader(strings.NewReader("%1\r\n_\r\n:1\r\n"))))
-	_, err = nullKey.GetMap[string, int64]()
-	require.ErrorContains(t, err, "map key 0 is null")
+	fields, err := nullKey.GetMap[string, int64]()
+	require.NoError(t, err)
+	require.Equal(t, map[string]int64{}, fields)
 }
 
 func TestRESP3MapTuplesWithData(t *testing.T) {

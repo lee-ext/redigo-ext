@@ -135,8 +135,7 @@ func tupleFieldErrors(present []bool, fieldErrors []error) error {
 }
 
 // GetMap decodes an RESP map or an array of nested key-value pairs. Null
-// replies return an empty map. Null keys return an error, and null values use
-// the zero value of V.
+// replies return an empty map. Pairs with a null key or value are omitted.
 func (r Result) GetMap[K interface {
 	comparable
 	RedisType
@@ -157,10 +156,9 @@ func (r Result) GetMap[K interface {
 		if err != nil {
 			return nil, fmt.Errorf("redigox: map row %d: %w", i, err)
 		}
-		if !present[0] {
-			return nil, fmt.Errorf("redigox: map key %d is null", i)
+		if present[0] && present[1] {
+			result[pair.V0] = pair.V1
 		}
-		result[pair.V0] = pair.V1
 	}
 	return result, nil
 }
@@ -188,10 +186,9 @@ func (r Result) GetMapFlat[K interface {
 		if err != nil {
 			return nil, fmt.Errorf("redigox: map row %d: %w", i, err)
 		}
-		if !present[0] {
-			return nil, fmt.Errorf("redigox: map key %d is null", i)
+		if present[0] && present[1] {
+			result[pair.V0] = pair.V1
 		}
-		result[pair.V0] = pair.V1
 	}
 	return result, nil
 }

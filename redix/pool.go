@@ -106,13 +106,11 @@ type Pool struct {
 func DialPool(network, address string, options ...DialOption) (*Pool, error) {
 	pool := newDialPool(network, address, options...)
 	conn, err := pool.acquire(baseCtx())
-	if err != nil {
-		reportErr(pool.Close())
-		return nil, err
+	if err == nil {
+		err = conn.Close()
 	}
-	if err := conn.Close(); err != nil {
-		reportErr(err)
-		reportErr(pool.Close())
+	if err != nil {
+		_ = pool.Close()
 		return nil, err
 	}
 	return pool, nil

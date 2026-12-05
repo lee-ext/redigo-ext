@@ -1,4 +1,4 @@
-package redigox
+package redix
 
 import (
 	"fmt"

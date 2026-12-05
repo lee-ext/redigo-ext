@@ -1,4 +1,4 @@
-package redigox
+package redix
 
 import (
 	"context"
@@ -50,7 +50,7 @@ func (q QueryConn) CmdWithCtx(ctx context.Context, command string, args ...any) 
 	return receivedResult(q.c.DoContext(ctx, command, args...))
 }
 
-var errNotClusterConn = errors.New("redigox: not a cluster connection")
+var errNotClusterConn = errors.New("redix: not a cluster connection")
 
 // Bind selects the cluster node for keys in a pipeline or transaction.
 func (q QueryConn) Bind(keys ...string) error {

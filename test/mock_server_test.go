@@ -3,8 +3,8 @@ package test
 import (
 	"testing"
 
-	"github.com/gomodule/redigo/redigox"
-	"github.com/gomodule/redigo/test/redisfixture"
+	"github.com/lee-ext/redigo-ext/redix"
+	"github.com/lee-ext/redigo-ext/test/redisfixture"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -15,7 +15,7 @@ func TestMockServer(t *testing.T) {
 	})
 	defer s.Close()
 
-	c, err := redigox.Dial("tcp", s.Addr)
+	c, err := redix.Dial("tcp", s.Addr)
 	require.NoError(t, err, "Dial")
 
 	defer c.Close()

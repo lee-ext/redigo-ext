@@ -1,4 +1,4 @@
-package redigox
+package redix
 
 import (
 	"context"
@@ -153,7 +153,7 @@ func (c *clusterConn) bindKeys(keys ...string) error {
 	for _, k := range keys {
 		ks := Slot(k)
 		if slot != -1 && ks != slot {
-			return errors.New("redigox: cluster keys do not belong to the same slot")
+			return errors.New("redix: cluster keys do not belong to the same slot")
 		}
 		slot = ks
 	}
@@ -163,7 +163,7 @@ func (c *clusterConn) bindKeys(keys ...string) error {
 		return err
 	}
 	if !ok {
-		return errors.New("redigox: cluster connection already bound to a node")
+		return errors.New("redix: cluster connection already bound to a node")
 	}
 	return nil
 }
@@ -177,7 +177,7 @@ func (c *clusterConn) setReadOnly() error {
 		return c.err
 	}
 	if c.rc != nil {
-		return errors.New("redigox: cluster connection already bound to a node")
+		return errors.New("redix: cluster connection already bound to a node")
 	}
 	c.readOnly = true
 	return nil
@@ -297,7 +297,7 @@ func (c *clusterConn) Close() error {
 	c.mu.Lock()
 	err := c.err
 	if err == nil {
-		c.err = errors.New("redigox: cluster closed")
+		c.err = errors.New("redix: cluster closed")
 		err = c.closeLocked()
 	}
 	c.mu.Unlock()

@@ -1,4 +1,4 @@
-package redigox
+package redix
 
 import (
 	"bytes"
@@ -11,7 +11,7 @@ import (
 )
 
 // ErrNil indicates that a reply value is null.
-var ErrNil = errors.New("redigox: nil returned")
+var ErrNil = errors.New("redix: nil returned")
 
 var (
 	respCRLF              = []byte{'\r', '\n'}
@@ -72,7 +72,7 @@ func (v Value) indexItems(kind DataKind) (ArrayView, error) {
 		}
 		next, err := skipDataValue(remaining, 1)
 		if err != nil {
-			return ArrayView{}, fmt.Errorf("redigox: array element %d: %w", i, err)
+			return ArrayView{}, fmt.Errorf("redix: array element %d: %w", i, err)
 		}
 		offsets = append(offsets, uint32(len(v.raw)-len(next)))
 		remaining = next
@@ -352,7 +352,7 @@ func (v Value) ToInt64() (int64, error) {
 			return 0, strconv.ErrRange
 		}
 		if math.Trunc(value) != value {
-			return 0, fmt.Errorf("redigox: cannot convert fractional double %g to int64", value)
+			return 0, fmt.Errorf("redix: cannot convert fractional double %g to int64", value)
 		}
 		return int64(value), nil
 	default:
@@ -443,7 +443,7 @@ func (v Value) ToBool() (bool, error) {
 		return false, err
 	}
 	if math.IsNaN(number) {
-		return false, errors.New("redigox: cannot convert NaN to bool")
+		return false, errors.New("redix: cannot convert NaN to bool")
 	}
 	return number != 0, nil
 }
@@ -500,15 +500,15 @@ func (v Value) ToGeoPos() (GeoPos, error) {
 		return GeoPos{}, err
 	}
 	if array.Len() != 2 {
-		return GeoPos{}, fmt.Errorf("redigox: expected 2 position fields, got %d", array.Len())
+		return GeoPos{}, fmt.Errorf("redix: expected 2 position fields, got %d", array.Len())
 	}
 	lng, err := array.at(0).ToFloat64()
 	if err != nil {
-		return GeoPos{}, fmt.Errorf("redigox: longitude: %w", err)
+		return GeoPos{}, fmt.Errorf("redix: longitude: %w", err)
 	}
 	lat, err := array.at(1).ToFloat64()
 	if err != nil {
-		return GeoPos{}, fmt.Errorf("redigox: latitude: %w", err)
+		return GeoPos{}, fmt.Errorf("redix: latitude: %w", err)
 	}
 	return GeoPos{Lng: lng, Lat: lat}, nil
 }
@@ -573,7 +573,7 @@ func (v Value) convErr(kind DataKind, target string) error {
 		}
 		return Error(payload)
 	default:
-		return fmt.Errorf("redigox: cannot convert %s to %s", kind, target)
+		return fmt.Errorf("redix: cannot convert %s to %s", kind, target)
 	}
 }
 

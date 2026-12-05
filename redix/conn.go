@@ -12,7 +12,7 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-package redigox
+package redix
 
 import (
 	"bufio"
@@ -241,7 +241,7 @@ func dialContext(ctx context.Context, network, address string, options ...DialOp
 		option.f(&do)
 	}
 	if do.protocol != RESP2 && do.protocol != RESP3 {
-		return nil, fmt.Errorf("redigox: invalid RESP version %d", do.protocol)
+		return nil, fmt.Errorf("redix: invalid RESP version %d", do.protocol)
 	}
 	if do.dialContext == nil {
 		do.dialContext = do.dialer.DialContext
@@ -346,7 +346,7 @@ func (c *conn) hello(ctx context.Context, username, password, clientName string)
 	}
 	fields, err := receivedResult(reply, nil).GetMap[string, Value]()
 	if err != nil {
-		return fmt.Errorf("redigox: invalid HELLO 3 reply: %w", err)
+		return fmt.Errorf("redix: invalid HELLO 3 reply: %w", err)
 	}
 	version, err := fields["proto"].ToInt64()
 	if err != nil || version != int64(RESP3) {
@@ -456,7 +456,7 @@ func (c *conn) Close() error {
 	c.mu.Lock()
 	err := c.err
 	if c.err == nil {
-		c.err = errors.New("redigox: closed")
+		c.err = errors.New("redix: closed")
 		err = c.conn.Close()
 	}
 	c.mu.Unlock()

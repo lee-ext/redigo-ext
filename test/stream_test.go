@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/redigox"
+	"github.com/lee-ext/redigo-ext/redix"
 	"github.com/stretchr/testify/require"
 )
 
 func TestStream(t *testing.T) {
-	pool := integrationPool(t, redigox.RESP3)
+	pool := integrationPool(t, redix.RESP3)
 	key := "redigo:test:stream:" + rand.Text()
 	t.Cleanup(func() {
 		conn := pool.GetQuery()
@@ -42,14 +42,14 @@ func TestStream(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	batches, err := stream.ReadWithCtx(ctx, 1, 0, redigox.StreamCursor{Key: key, ID: "0"})
+	batches, err := stream.ReadWithCtx(ctx, 1, 0, redix.StreamCursor{Key: key, ID: "0"})
 	require.NoError(t, err)
-	require.Equal(t, []redigox.StreamBatch{{Name: key, Messages: messages}}, batches)
+	require.Equal(t, []redix.StreamBatch{{Name: key, Messages: messages}}, batches)
 
 	batches, err = stream.ReadGroupWithCtx(ctx, group, "worker-1", 1, 0,
-		redigox.StreamCursor{Key: key, ID: ">"})
+		redix.StreamCursor{Key: key, ID: ">"})
 	require.NoError(t, err)
-	require.Equal(t, []redigox.StreamBatch{{Name: key, Messages: messages}}, batches)
+	require.Equal(t, []redix.StreamBatch{{Name: key, Messages: messages}}, batches)
 	count, err := stream.Ack(key, group, id)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, count)

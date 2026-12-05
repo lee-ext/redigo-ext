@@ -1,4 +1,4 @@
-package redigox
+package redix
 
 import (
 	"context"
@@ -172,7 +172,7 @@ func (c *Cluster) refresh() error {
 	c.refreshing = false
 	c.mu.Unlock()
 
-	return errors.Join(append([]error{errors.New("redigox: cluster all nodes failed")}, failures...)...)
+	return errors.Join(append([]error{errors.New("redix: cluster all nodes failed")}, failures...)...)
 }
 
 func (c *Cluster) reportBackgroundError(source BgErrorSrc, err error) {
@@ -259,7 +259,7 @@ func (c *Cluster) getClusterSlots(addr string) ([]slotMapping, error) {
 		return nil, err
 	}
 	if vals.Len() == 0 {
-		return nil, errors.New("redigox: cluster returned no slots")
+		return nil, errors.New("redix: cluster returned no slots")
 	}
 	host, _, hostErr := net.SplitHostPort(addr)
 	m := make([]slotMapping, 0, vals.Len())
@@ -269,7 +269,7 @@ func (c *Cluster) getClusterSlots(addr string) ([]slotMapping, error) {
 			return nil, err
 		}
 		if slotRange.Len() < 3 {
-			return nil, errors.New("redigox: incomplete cluster slot range")
+			return nil, errors.New("redix: incomplete cluster slot range")
 		}
 		start, err := slotRange.at(0).ToInt64()
 		if err != nil {
@@ -280,7 +280,7 @@ func (c *Cluster) getClusterSlots(addr string) ([]slotMapping, error) {
 			return nil, err
 		}
 		if start < 0 || end < start || end >= HashSlots {
-			return nil, fmt.Errorf("redigox: cluster invalid slot range %d-%d", start, end)
+			return nil, fmt.Errorf("redix: cluster invalid slot range %d-%d", start, end)
 		}
 
 		sm := slotMapping{start: int(start), end: int(end)}
@@ -290,7 +290,7 @@ func (c *Cluster) getClusterSlots(addr string) ([]slotMapping, error) {
 				return nil, err
 			}
 			if node.Len() < 2 {
-				return nil, errors.New("redigox: incomplete cluster node")
+				return nil, errors.New("redix: incomplete cluster node")
 			}
 			nodeHost, err := node.at(0).ToString()
 			if err != nil && !errors.Is(err, ErrNil) {
@@ -301,7 +301,7 @@ func (c *Cluster) getClusterSlots(addr string) ([]slotMapping, error) {
 				return nil, err
 			}
 			if port < 1 || port > 65535 {
-				return nil, fmt.Errorf("redigox: cluster invalid node port %d", port)
+				return nil, fmt.Errorf("redix: cluster invalid node port %d", port)
 			}
 			if nodeHost == "" {
 				if hostErr != nil {
@@ -336,7 +336,7 @@ func (c *Cluster) getConnForAddr(addr string, forceDial bool) (connWithContext, 
 		return nil, err
 	}
 	if pool == nil {
-		return nil, errors.New("redigox: cluster CreatePool returned nil")
+		return nil, errors.New("redix: cluster CreatePool returned nil")
 	}
 
 	c.mu.Lock()
@@ -377,7 +377,7 @@ func (c *Cluster) getFromPool(p *Pool) (connWithContext, error) {
 	return conn, nil
 }
 
-var errNoNodeForSlot = errors.New("redigox: cluster no node for slot")
+var errNoNodeForSlot = errors.New("redix: cluster no node for slot")
 
 func (c *Cluster) getConnForSlot(slot int, forceDial, readOnly bool) (connWithContext, string, error) {
 	c.mu.RLock()
@@ -419,7 +419,7 @@ func (c *Cluster) getNodeConn(addr string, forceDial, readOnly bool) (connWithCo
 func (c *Cluster) getRandomConn(forceDial, readOnly bool) (connWithContext, string, error) {
 	addrs := c.getNodeAddrs(readOnly)
 
-	failures := []error{errors.New("redigox: cluster failed to get a connection")}
+	failures := []error{errors.New("redix: cluster failed to get a connection")}
 	for _, ix := range rand.Perm(len(addrs)) {
 		addr := addrs[ix]
 		conn, err := c.getNodeConn(addr, forceDial, readOnly)
@@ -521,7 +521,7 @@ func (c *Cluster) Close() error {
 		c.mu.Unlock()
 		return err
 	}
-	c.err = errors.New("redigox: cluster closed")
+	c.err = errors.New("redix: cluster closed")
 	pools := c.pools
 	c.mu.Unlock()
 

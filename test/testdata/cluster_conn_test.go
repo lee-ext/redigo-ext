@@ -1,4 +1,4 @@
-package redigox
+package redix
 
 import (
 	"context"
@@ -332,30 +332,30 @@ func TestConnClose(t *testing.T) {
 
 	_, err := conn.Do("A")
 	if assert.Error(t, err, "Do after Close") {
-		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
+		assert.Contains(t, err.Error(), "redix: cluster closed", "expected message")
 	}
 	if assert.Error(t, conn.Err(), "Err after Close") {
-		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
+		assert.Contains(t, err.Error(), "redix: cluster closed", "expected message")
 	}
 	if assert.Error(t, conn.Close(), "Close after Close") {
-		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
+		assert.Contains(t, err.Error(), "redix: cluster closed", "expected message")
 	}
 	if assert.Error(t, conn.Flush(), "Flush after Close") {
-		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
+		assert.Contains(t, err.Error(), "redix: cluster closed", "expected message")
 	}
 	if assert.Error(t, conn.Send("A"), "Send after Close") {
-		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
+		assert.Contains(t, err.Error(), "redix: cluster closed", "expected message")
 	}
 	_, err = conn.Receive()
 	if assert.Error(t, err, "Receive after Close") {
-		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
+		assert.Contains(t, err.Error(), "redix: cluster closed", "expected message")
 	}
 	cc := conn.(*clusterConn)
 	if assert.Error(t, cc.bindKeys("A"), "Bind after Close") {
-		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
+		assert.Contains(t, err.Error(), "redix: cluster closed", "expected message")
 	}
 	if assert.Error(t, cc.setReadOnly(), "ReadOnly after Close") {
-		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
+		assert.Contains(t, err.Error(), "redix: cluster closed", "expected message")
 	}
 }
 

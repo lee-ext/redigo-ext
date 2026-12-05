@@ -12,7 +12,7 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-package redigox
+package redix
 
 import (
 	"bytes"
@@ -59,7 +59,7 @@ func dialTestConn(r string, w io.Writer) DialOption {
 
 func TestResultReplies(t *testing.T) {
 	_, _, err := (Result{}).Get[string]()
-	require.ErrorContains(t, err, "redigox: no connection")
+	require.ErrorContains(t, err, "redix: no connection")
 
 	raw, err := dial("tcp", "", dialTestConn("+OK\r\n$-1\r\n-ERR invalid command\r\n", io.Discard))
 	require.NoError(t, err)

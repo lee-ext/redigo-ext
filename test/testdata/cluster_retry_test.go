@@ -1,4 +1,4 @@
-package redigox
+package redix
 
 import (
 	"net"
@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/test/redisfixture"
+	"github.com/lee-ext/redigo-ext/test/redisfixture"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

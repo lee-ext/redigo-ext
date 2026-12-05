@@ -1,12 +1,12 @@
 # redigo-ext
 
-redigo-ext is a Go 1.27+ Redis and Valkey client forked from Redigo. The `redigox` package provides generic query methods for standalone and cluster connections.
+redigo-ext is a Go 1.27+ Redis and Valkey client forked from Redigo. The `redix` package provides generic query methods for standalone and cluster connections.
 
-The `redigox` package also provides connection pooling, pipelining, transactions, Pub/Sub, and Lua script helpers.
+The `redix` package also provides connection pooling, pipelining, transactions, Pub/Sub, and Lua script helpers.
 
 ## Quick start
 
-Run this example from a checkout of the fork using Go 1.27.0 or later. The module currently uses the path declared in [`go.mod`](go.mod).
+Use Go 1.27.0 or later. To install the package from the development branch, run `go get github.com/lee-ext/redigo-ext/redix@master`.
 
 ```go
 package main
@@ -15,11 +15,11 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/gomodule/redigo/redigox"
+	"github.com/lee-ext/redigo-ext/redix"
 )
 
 func main() {
-	pool, err := redigox.DialPool("tcp", "127.0.0.1:6379")
+	pool, err := redix.DialPool("tcp", "127.0.0.1:6379")
 	if err != nil {
 		log.Print(err)
 		return
@@ -42,15 +42,15 @@ func main() {
 
 Share the pool across goroutines and borrow a connection with `GetQuery`, `GetPubSub`, or `GetStream` on either a pool or a cluster. Call `Close` after use. Use `pool.GetQueryWithCtx(ctx)` to limit how long borrowing a query connection can take. `Dial` and `DialURL` return a direct `QueryConn`.
 
-Connections use RESP2 by default. Pass `redigox.DialProtocol(redigox.RESP3)` to `Dial`, `DialURL`, `DialPool`, or `DialCluster` to negotiate RESP3 with `HELLO 3`. The server must support RESP3. Authentication and the client name can be sent in the handshake. [HELLO](https://redis.io/docs/latest/commands/hello/)
+Connections use RESP2 by default. Pass `redix.DialProtocol(redix.RESP3)` to `Dial`, `DialURL`, `DialPool`, or `DialCluster` to negotiate RESP3 with `HELLO 3`. The server must support RESP3. Authentication and the client name can be sent in the handshake. [HELLO](https://redis.io/docs/latest/commands/hello/)
 
 Use `conn.Cmd(command, args...).Err()` when you only need to check for a command error.
 
-Cleanup errors are written to standard error by default. Use `redigox.SetErrorHandler(func(err error) { log.Print(err) })` to route them to your own logger, or pass `nil` to disable reporting.
+Cleanup errors are written to standard error by default. Use `redix.SetErrorHandler(func(err error) { log.Print(err) })` to route them to your own logger, or pass `nil` to disable reporting.
 
 `Get[T]` returns a value and a presence flag. `MGet[T]` decodes an array of values with per-item presence flags. `GetT2` through `GetT8` decode one tuple. `MGetT2` through `MGetT8` decode nested rows, while `MGetT2Flat` through `MGetT8Flat` group a flat array into rows. Each tuple has per-field presence flags.
 
-Use `Get[redigox.Value]()` to inspect a reply before converting it. `Value` retains the reply's RESP bytes. `Value.Kind()` describes the value, `Value.AsArray()` returns an `ArrayView` of array elements or map entries, and `Value.ToFloat64()` and related methods convert individual values.
+Use `Get[redix.Value]()` to inspect a reply before converting it. `Value` retains the reply's RESP bytes. `Value.Kind()` describes the value, `Value.AsArray()` returns an `ArrayView` of array elements or map entries, and `Value.ToFloat64()` and related methods convert individual values.
 
 Use `GetMap[K, V]` for RESP3 maps or nested key-value pairs. `MGetT2[A, B]` also accepts a RESP3 map and returns its pairs in reply order. Use `GetMapFlat[K, V]` for flat arrays of alternating keys and values, such as RESP2 `HGETALL`. `MGetT2Flat` retains the order of flat replies such as RESP2 `ZRANGE ... WITHSCORES`.
 
@@ -104,16 +104,16 @@ for {
 		return
 	}
 	switch event := event.(type) {
-	case redigox.PubSubMsg:
+	case redix.PubSubMsg:
 		payload, err := event.Get[string]()
 		if err != nil {
 			log.Print(err)
 			return
 		}
 		fmt.Println(event.Channel, payload)
-	case redigox.Subscribe:
+	case redix.Subscribe:
 		fmt.Println(event.PubSubKind(), event.Channel)
-	case redigox.PubSubPong:
+	case redix.PubSubPong:
 		fmt.Println(event.Data)
 	}
 }
@@ -124,7 +124,7 @@ For sharded Pub/Sub, use `SSubscribe` and `SUnsubscribe`, and publish with `Cmd(
 ## Lua scripts
 
 ```go
-script := redigox.NewScript(1, "return {KEYS[1], tonumber(ARGV[1])}")
+script := redix.NewScript(1, "return {KEYS[1], tonumber(ARGV[1])}")
 conn := pool.GetQuery()
 defer conn.Close()
 
@@ -147,7 +147,7 @@ stream := pool.GetStream()
 defer stream.Close()
 
 batches, err := stream.ReadWithCtx(ctx, 10, time.Second,
-	redigox.StreamCursor{Key: "orders", ID: "0"},
+	redix.StreamCursor{Key: "orders", ID: "0"},
 )
 if err != nil {
 	log.Print(err)
@@ -173,7 +173,7 @@ Use `message.GetField[int64]("user_id")` to decode the first field with that nam
 ## Cluster
 
 ```go
-cluster, err := redigox.DialCluster([]string{"127.0.0.1:7000", "127.0.0.1:7001"})
+cluster, err := redix.DialCluster([]string{"127.0.0.1:7000", "127.0.0.1:7001"})
 if err != nil {
 	log.Print(err)
 	return
@@ -197,7 +197,7 @@ if present {
 
 ## Tests
 
-Run `go test -race ./...` with `redis-server` available. Integration tests live in `test`, the white-box suite lives in `test/testdata`, and the mock Redis server and its RESP codecs live in `test/redisfixture`. The runner uses a Go overlay to compile the white-box suite in `redigox`. Run the PING benchmark with `go test -v ./test -run '^TestWhitebox$' -whitebox.bench '^BenchmarkDoPing$'`.
+Run `go test -race ./...` with `redis-server` available. Integration tests live in `test`, the white-box suite lives in `test/testdata`, and the mock Redis server and its RESP codecs live in `test/redisfixture`. The runner uses a Go overlay to compile the white-box suite in `redix`. Run the PING benchmark with `go test -v ./test -run '^TestWhitebox$' -whitebox.bench '^BenchmarkDoPing$'`.
 
 The data type, Stream, and Pub/Sub integration tests connect to Redis or Valkey at `127.0.0.1:6379` and require RESP3 support. Set `REDIGOX_TEST_USERNAME` and `REDIGOX_TEST_PASSWORD` for the `go test ./test` process. The tests skip if both variables are unset and delete any keys they create. [Test source](test)
 

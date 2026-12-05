@@ -1,4 +1,4 @@
-package redigox
+package redix
 
 import (
 	"bufio"
@@ -99,11 +99,11 @@ func TestDialRESP3Handshake(t *testing.T) {
 	const hello = "%1\r\n+proto\r\n:3\r\n"
 	var written bytes.Buffer
 	query, err := Dial("tcp", "", dialTestConn(hello+"+OK\r\n", &written),
-		DialProtocol(RESP3), DialPassword("test"), DialClientName("redigox"), DialDatabase(2))
+		DialProtocol(RESP3), DialPassword("test"), DialClientName("redix"), DialDatabase(2))
 	require.NoError(t, err)
 	t.Cleanup(query.Close)
 	require.Equal(t,
-		"*7\r\n$5\r\nHELLO\r\n$1\r\n3\r\n$4\r\nAUTH\r\n$7\r\ndefault\r\n$4\r\ntest\r\n$7\r\nSETNAME\r\n$7\r\nredigox\r\n"+
+		"*7\r\n$5\r\nHELLO\r\n$1\r\n3\r\n$4\r\nAUTH\r\n$7\r\ndefault\r\n$4\r\ntest\r\n$7\r\nSETNAME\r\n$5\r\nredix\r\n"+
 			"*2\r\n$6\r\nSELECT\r\n$1\r\n2\r\n",
 		written.String())
 

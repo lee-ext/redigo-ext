@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package redigox
+package redix
 
 import (
 	"bufio"
@@ -26,7 +26,7 @@ const maxRESPDepth = 512
 type protocolError string
 
 func (e protocolError) Error() string {
-	return "redigox: " + string(e) + " (possible server error or unsupported concurrent read by application)"
+	return "redix: " + string(e) + " (possible server error or unsupported concurrent read by application)"
 }
 
 var (

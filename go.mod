@@ -1,4 +1,4 @@
-module github.com/gomodule/redigo
+module github.com/lee-ext/redigo-ext
 
 go 1.27.0
 

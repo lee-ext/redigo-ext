@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/redigox"
+	"github.com/lee-ext/redigo-ext/redix"
 	"github.com/stretchr/testify/require"
 )
 
 func TestPubSub(t *testing.T) {
-	pool := integrationPool(t, redigox.RESP3)
+	pool := integrationPool(t, redix.RESP3)
 	prefix := "redigo:test:pubsub:" + rand.Text() + ":"
 	channel, pattern := prefix+"direct", prefix+"events:*"
 	patternChannel := prefix + "events:order"
@@ -23,7 +23,7 @@ func TestPubSub(t *testing.T) {
 	defer publisher.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	receive := func(want redigox.PubSubEvent) {
+	receive := func(want redix.PubSubEvent) {
 		t.Helper()
 		event, err := sub.ReceiveWithCtx(ctx)
 		require.NoError(t, err)
@@ -39,17 +39,17 @@ func TestPubSub(t *testing.T) {
 	}
 
 	require.NoError(t, sub.Subscribe(channel))
-	receive(redigox.Subscribe{Action: "subscribe", Channel: channel, Count: 1})
+	receive(redix.Subscribe{Action: "subscribe", Channel: channel, Count: 1})
 	require.NoError(t, sub.PSubscribe(pattern))
-	receive(redigox.Subscribe{Action: "psubscribe", Channel: pattern, Count: 2})
+	receive(redix.Subscribe{Action: "psubscribe", Channel: pattern, Count: 2})
 
 	directPayload := []byte{0, 255}
 	publish(channel, directPayload, 1)
 	msg, err := sub.Receive()
 	require.NoError(t, err)
-	require.Equal(t, redigox.PubSubMsg{Channel: channel, Data: directPayload}, msg)
+	require.Equal(t, redix.PubSubMsg{Channel: channel, Data: directPayload}, msg)
 	require.Equal(t, "message", msg.PubSubKind())
-	data, err := msg.(redigox.PubSubMsg).Get[[]byte]()
+	data, err := msg.(redix.PubSubMsg).Get[[]byte]()
 	require.NoError(t, err)
 	require.Equal(t, directPayload, data)
 
@@ -57,26 +57,26 @@ func TestPubSub(t *testing.T) {
 	publish(patternChannel, patternPayload, 1)
 	msg, err = sub.ReceiveWithCtx(ctx)
 	require.NoError(t, err)
-	require.Equal(t, redigox.PubSubMsg{Channel: patternChannel, Pattern: pattern, Data: patternPayload}, msg)
+	require.Equal(t, redix.PubSubMsg{Channel: patternChannel, Pattern: pattern, Data: patternPayload}, msg)
 	require.Equal(t, "message", msg.PubSubKind())
-	text, err := msg.(redigox.PubSubMsg).Get[string]()
+	text, err := msg.(redix.PubSubMsg).Get[string]()
 	require.NoError(t, err)
 	require.Equal(t, "created", text)
-	_, err = msg.(redigox.PubSubMsg).Get[int64]()
+	_, err = msg.(redix.PubSubMsg).Get[int64]()
 	require.ErrorIs(t, err, strconv.ErrSyntax)
 
 	require.NoError(t, sub.Ping("ready"))
-	receive(redigox.PubSubPong{Data: "ready"})
+	receive(redix.PubSubPong{Data: "ready"})
 	require.NoError(t, sub.Unsubscribe(channel))
-	receive(redigox.Subscribe{Action: "unsubscribe", Channel: channel, Count: 1})
+	receive(redix.Subscribe{Action: "unsubscribe", Channel: channel, Count: 1})
 	require.NoError(t, sub.PUnsubscribe(pattern))
-	receive(redigox.Subscribe{Action: "punsubscribe", Channel: pattern, Count: 0})
+	receive(redix.Subscribe{Action: "punsubscribe", Channel: pattern, Count: 0})
 	publish(channel, directPayload, 0)
 	publish(patternChannel, patternPayload, 0)
 
 	// Leave an active subscription for the pool to remove when returning the connection.
 	require.NoError(t, sub.Subscribe(channel))
-	receive(redigox.Subscribe{Action: "subscribe", Channel: channel, Count: 1})
+	receive(redix.Subscribe{Action: "subscribe", Channel: channel, Count: 1})
 	sub.Close()
 	reused := pool.GetQuery()
 	defer reused.Close()

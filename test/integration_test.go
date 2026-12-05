@@ -5,11 +5,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/redigox"
+	"github.com/lee-ext/redigo-ext/redix"
 	"github.com/stretchr/testify/require"
 )
 
-func integrationPool(t *testing.T, protocol redigox.Protocol) *redigox.Pool {
+func integrationPool(t *testing.T, protocol redix.Protocol) *redix.Pool {
 	t.Helper()
 	username := os.Getenv("REDIGOX_TEST_USERNAME")
 	password := os.Getenv("REDIGOX_TEST_PASSWORD")
@@ -19,13 +19,13 @@ func integrationPool(t *testing.T, protocol redigox.Protocol) *redigox.Pool {
 	require.NotEmpty(t, username, "REDIGOX_TEST_USERNAME")
 	require.NotEmpty(t, password, "REDIGOX_TEST_PASSWORD")
 
-	pool, err := redigox.DialPool("tcp", "127.0.0.1:6379",
-		redigox.DialUsername(username),
-		redigox.DialPassword(password),
-		redigox.DialConnectTimeout(3*time.Second),
-		redigox.DialReadTimeout(3*time.Second),
-		redigox.DialWriteTimeout(3*time.Second),
-		redigox.DialProtocol(protocol),
+	pool, err := redix.DialPool("tcp", "127.0.0.1:6379",
+		redix.DialUsername(username),
+		redix.DialPassword(password),
+		redix.DialConnectTimeout(3*time.Second),
+		redix.DialReadTimeout(3*time.Second),
+		redix.DialWriteTimeout(3*time.Second),
+		redix.DialProtocol(protocol),
 	)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, pool.Close()) })

@@ -1,4 +1,4 @@
-package redigox
+package redix
 
 import (
 	"context"
@@ -24,7 +24,7 @@ func TestStreamMessageFields(t *testing.T) {
 
 	fields[1] = []any{int64(1)}
 	_, err = streamReply(testData(reply))
-	require.ErrorContains(t, err, "redigox: stream message field 0 value")
+	require.ErrorContains(t, err, "redix: stream message field 0 value")
 }
 
 func TestStreamGetField(t *testing.T) {

@@ -12,7 +12,7 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-package redigox
+package redix
 
 import (
 	"context"
@@ -30,7 +30,7 @@ type Script struct {
 	hash     string
 }
 
-var errNilScript = errors.New("redigox: nil script")
+var errNilScript = errors.New("redix: nil script")
 
 // NewScript returns a new script object. If keyCount is greater than or equal
 // to zero, then the count is automatically inserted in the EVAL command

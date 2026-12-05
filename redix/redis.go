@@ -12,7 +12,7 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-package redigox
+package redix
 
 import (
 	"context"
@@ -53,7 +53,7 @@ type connWithContext interface {
 	ReceiveContext(ctx context.Context) (reply Value, err error)
 }
 
-var errNoConn = errors.New("redigox: no connection")
+var errNoConn = errors.New("redix: no connection")
 
 func closeConn(c connWithContext) {
 	if c != nil {

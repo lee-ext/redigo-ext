@@ -12,7 +12,7 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-package redigox
+package redix
 
 import (
 	"bytes"
@@ -32,10 +32,10 @@ var nowFunc = time.Now // for testing
 // ErrPoolExhausted is returned from a pool connection method (Do, Send,
 // Receive, Flush, Err) when the maximum number of database connections in the
 // pool has been reached.
-var ErrPoolExhausted = errors.New("redigox: connection pool exhausted")
+var ErrPoolExhausted = errors.New("redix: connection pool exhausted")
 
 var (
-	errConnClosed = errors.New("redigox: connection closed")
+	errConnClosed = errors.New("redix: connection closed")
 )
 
 // Pool maintains a pool of connections. Borrow a connection with GetQuery,
@@ -213,7 +213,7 @@ func (p *Pool) getContext(ctx context.Context) (connWithContext, error) {
 	// Check for pool closed before dialing a new connection.
 	if p.closed {
 		p.mu.Unlock()
-		return nil, errors.New("redigox: get on closed pool")
+		return nil, errors.New("redix: get on closed pool")
 	}
 
 	// Handle limit for p.Wait == false.
@@ -370,7 +370,7 @@ func (p *Pool) dial(ctx context.Context) (connWithContext, error) {
 	if p.dialFn != nil {
 		return p.dialFn()
 	}
-	return nil, errors.New("redigox: must pass Dial or DialContext to pool")
+	return nil, errors.New("redix: must pass Dial or DialContext to pool")
 }
 
 func (p *Pool) put(pc *poolConn, forceClose bool) error {

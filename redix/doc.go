@@ -12,7 +12,7 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-// Package redigox provides typed Redis and Valkey queries, pooling, and cluster
+// Package redix provides typed Redis and Valkey queries, pooling, and cluster
 // support. Use Dial for a direct query connection, DialPool for standalone
 // pooling, or DialCluster to discover cluster nodes. Close borrowed connections
 // after use. Use one connection per goroutine for concurrent queries.
@@ -39,4 +39,4 @@
 //
 // Redis errors are returned as Error. QueryConn.Err reports connection failures,
 // and Pool.Stats and Cluster.Stats report pool usage.
-package redigox
+package redix

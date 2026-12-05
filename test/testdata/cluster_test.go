@@ -1,4 +1,4 @@
-package redigox
+package redix
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gomodule/redigo/test/redisfixture"
+	"github.com/lee-ext/redigo-ext/test/redisfixture"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -25,7 +25,7 @@ func TestStandaloneRedis(t *testing.T) {
 		}
 		err := c.Refresh()
 		if assert.Error(t, err, "Refresh") {
-			assert.Contains(t, err.Error(), "redigox: cluster all nodes failed", "expected redisc error message")
+			assert.Contains(t, err.Error(), "redix: cluster all nodes failed", "expected redisc error message")
 			assert.Contains(t, err.Error(), "cluster support disabled", "expected redis error message")
 		}
 	})
@@ -424,20 +424,20 @@ func testClusterClose(t *testing.T, ports []string) {
 	assert.NoError(t, c.Close(), "Close")
 
 	if err := c.Close(); assert.Error(t, err, "Close after Close") {
-		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
+		assert.Contains(t, err.Error(), "redix: cluster closed", "expected message")
 	}
 	if conn := c.GetQuery().c; assert.Error(t, conn.Err(), "GetQuery after Close") {
-		assert.Contains(t, conn.Err().Error(), "redigox: cluster closed", "expected message")
+		assert.Contains(t, conn.Err().Error(), "redix: cluster closed", "expected message")
 	}
 	if _, err := c.Dial(); assert.Error(t, err, "Dial after Close") {
-		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
+		assert.Contains(t, err.Error(), "redix: cluster closed", "expected message")
 	}
 	if err := c.Refresh(); assert.Error(t, err, "Refresh after Close") {
-		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
+		assert.Contains(t, err.Error(), "redix: cluster closed", "expected message")
 	}
 
 	if _, err := connUnbound.Do("SET", "a", 1); assert.Error(t, err, "unbound connection Do") {
-		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
+		assert.Contains(t, err.Error(), "redix: cluster closed", "expected message")
 	}
 	// connection was bound pre-cluster-close, so it already has a valid connection
 	if _, err := connBound.Do("SET", "b", 1); assert.NoError(t, err, "bound connection Do") {
@@ -445,7 +445,7 @@ func testClusterClose(t *testing.T, ports []string) {
 		assert.NoError(t, err)
 	}
 	if _, err := connRetry.Do("GET", "a"); assert.Error(t, err, "retry connection Do") {
-		assert.Contains(t, err.Error(), "redigox: cluster closed", "expected message")
+		assert.Contains(t, err.Error(), "redix: cluster closed", "expected message")
 	}
 
 	// Stats still works after Close
@@ -460,8 +460,8 @@ func testClusterClosedRefresh(t *testing.T, ports []string) {
 
 	require.NoError(t, c.Close())
 	_, err := conn.Do("SET", "a", 1)
-	require.ErrorContains(t, err, "redigox: cluster closed")
-	require.ErrorContains(t, c.Refresh(), "redigox: cluster closed")
+	require.ErrorContains(t, err, "redix: cluster closed")
+	require.ErrorContains(t, c.Refresh(), "redix: cluster closed")
 
 	c.mu.RLock()
 	defer c.mu.RUnlock()

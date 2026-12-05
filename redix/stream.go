@@ -1,4 +1,4 @@
-package redigox
+package redix
 
 import (
 	"context"
@@ -52,7 +52,7 @@ func (s StreamConn) Range(key, start, end string, count int) ([]StreamMsg, error
 	}
 	items, err := reply.AsArray()
 	if err != nil {
-		return nil, fmt.Errorf("redigox: stream message list: %w", err)
+		return nil, fmt.Errorf("redix: stream message list: %w", err)
 	}
 	return decodeStreamItems(items, "message", decodeStreamMsg)
 }
@@ -336,7 +336,7 @@ func streamInfoField[T any](fields map[string]Value, name string, dst *T, decode
 	}
 	decoded, err := decode(value)
 	if err != nil {
-		return fmt.Errorf("redigox: stream info field %q: %w", name, err)
+		return fmt.Errorf("redix: stream info field %q: %w", name, err)
 	}
 	*dst = decoded
 	return nil
@@ -360,7 +360,7 @@ func optionalStreamMsg(value Value) (*StreamMsg, error) {
 
 func (s StreamConn) readWithCtx(ctx context.Context, command string, args []any, count int, block time.Duration, cursors []StreamCursor) ([]StreamBatch, error) {
 	if len(cursors) == 0 {
-		return nil, errors.New("redigox: stream read requires at least one cursor")
+		return nil, errors.New("redix: stream read requires at least one cursor")
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -403,7 +403,7 @@ func (s StreamConn) readWithCtx(ctx context.Context, command string, args []any,
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("redigox: stream reply list: %w", err)
+		return nil, fmt.Errorf("redix: stream reply list: %w", err)
 	}
 	return decodeStreamItems(items, "reply", streamReply)
 }
@@ -435,7 +435,7 @@ func (m StreamMsg) GetField[T RedisType](name string) (T, bool, error) {
 		}
 		value, err := convFunc[T]()(bulkData(field.V1))
 		if err != nil {
-			return zero, false, fmt.Errorf("redigox: stream field %q: %w", name, err)
+			return zero, false, fmt.Errorf("redix: stream field %q: %w", name, err)
 		}
 		return value, true, nil
 	}
@@ -511,15 +511,15 @@ func streamReply(reply Value) (StreamBatch, error) {
 		return StreamBatch{}, err
 	}
 	if values.Len() != 2 {
-		return StreamBatch{}, fmt.Errorf("redigox: expected 2 stream fields, got %d", values.Len())
+		return StreamBatch{}, fmt.Errorf("redix: expected 2 stream fields, got %d", values.Len())
 	}
 	name, err := values.at(0).ToString()
 	if err != nil {
-		return StreamBatch{}, fmt.Errorf("redigox: stream name: %w", err)
+		return StreamBatch{}, fmt.Errorf("redix: stream name: %w", err)
 	}
 	items, err := values.at(1).AsArray()
 	if err != nil {
-		return StreamBatch{}, fmt.Errorf("redigox: stream message list: %w", err)
+		return StreamBatch{}, fmt.Errorf("redix: stream message list: %w", err)
 	}
 	messages, err := decodeStreamItems(items, "message", decodeStreamMsg)
 	if err != nil {
@@ -533,7 +533,7 @@ func decodeStreamItems[T any](values ArrayView, item string, decode func(Value) 
 	for i := range result {
 		value, err := decode(values.at(i))
 		if err != nil {
-			return nil, fmt.Errorf("redigox: stream %s %d: %w", item, i, err)
+			return nil, fmt.Errorf("redix: stream %s %d: %w", item, i, err)
 		}
 		result[i] = value
 	}
@@ -546,11 +546,11 @@ func decodeStreamMsg(reply Value) (StreamMsg, error) {
 		return StreamMsg{}, err
 	}
 	if values.Len() != 2 {
-		return StreamMsg{}, fmt.Errorf("redigox: expected 2 message fields, got %d", values.Len())
+		return StreamMsg{}, fmt.Errorf("redix: expected 2 message fields, got %d", values.Len())
 	}
 	id, err := values.at(0).ToString()
 	if err != nil {
-		return StreamMsg{}, fmt.Errorf("redigox: stream message ID: %w", err)
+		return StreamMsg{}, fmt.Errorf("redix: stream message ID: %w", err)
 	}
 	fields, err := values.at(1).AsArray()
 	switch err {
@@ -558,21 +558,21 @@ func decodeStreamMsg(reply Value) (StreamMsg, error) {
 	case ErrNil:
 		return StreamMsg{ID: id}, nil
 	default:
-		return StreamMsg{}, fmt.Errorf("redigox: stream message data: %w", err)
+		return StreamMsg{}, fmt.Errorf("redix: stream message data: %w", err)
 	}
 	if fields.Len()%2 != 0 {
-		return StreamMsg{}, fmt.Errorf("redigox: expected an even number of message data fields, got %d", fields.Len())
+		return StreamMsg{}, fmt.Errorf("redix: expected an even number of message data fields, got %d", fields.Len())
 	}
 	type Field = T2[string, []byte]
 	pairs := make([]Field, fields.Len()/2)
 	for i := range pairs {
 		name, err := fields.at(2 * i).ToString()
 		if err != nil {
-			return StreamMsg{}, fmt.Errorf("redigox: stream message field %d name: %w", i, err)
+			return StreamMsg{}, fmt.Errorf("redix: stream message field %d name: %w", i, err)
 		}
 		value, err := fields.at(2*i + 1).ToBytes()
 		if err != nil && err != ErrNil {
-			return StreamMsg{}, fmt.Errorf("redigox: stream message field %d value: %w", i, err)
+			return StreamMsg{}, fmt.Errorf("redix: stream message field %d value: %w", i, err)
 		}
 		pairs[i] = Field{V0: name, V1: value}
 	}

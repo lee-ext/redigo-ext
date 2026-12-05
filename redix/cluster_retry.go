@@ -1,4 +1,4 @@
-package redigox
+package redix
 
 import (
 	"fmt"
@@ -42,7 +42,7 @@ func (rc *retryConn) do(cmd string, args ...any) (Value, error) {
 			return Value{}, err
 		}
 	}
-	return Value{}, fmt.Errorf("redigox: cluster too many attempts: %w", lastErr)
+	return Value{}, fmt.Errorf("redix: cluster too many attempts: %w", lastErr)
 }
 
 func (rc *retryConn) redirect(redirect *redirError, asking bool) error {

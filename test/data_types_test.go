@@ -5,20 +5,20 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/gomodule/redigo/redigox"
+	"github.com/lee-ext/redigo-ext/redix"
 	"github.com/stretchr/testify/require"
 )
 
 // TestDataTypes runs against a local Redis or Valkey instance.
 func TestDataTypes(t *testing.T) {
-	for _, protocol := range []redigox.Protocol{redigox.RESP2, redigox.RESP3} {
+	for _, protocol := range []redix.Protocol{redix.RESP2, redix.RESP3} {
 		t.Run("RESP"+strconv.Itoa(int(protocol)), func(t *testing.T) {
 			testDataTypes(t, protocol)
 		})
 	}
 }
 
-func testDataTypes(t *testing.T, protocol redigox.Protocol) {
+func testDataTypes(t *testing.T, protocol redix.Protocol) {
 	pool := integrationPool(t, protocol)
 
 	t.Run("concurrent queries", func(t *testing.T) {
@@ -87,7 +87,7 @@ func testDataTypes(t *testing.T, protocol redigox.Protocol) {
 
 		reply := conn.Cmd("HGETALL", key)
 		getFields := reply.GetMapFlat[string, string]
-		if protocol == redigox.RESP3 {
+		if protocol == redix.RESP3 {
 			getFields = reply.GetMap[string, string]
 		}
 		fields, err := getFields()
@@ -100,7 +100,7 @@ func testDataTypes(t *testing.T, protocol redigox.Protocol) {
 
 		reply = conn.Cmd("HGETALL", numericKey)
 		getNumbers := reply.GetMapFlat[string, int64]
-		if protocol == redigox.RESP3 {
+		if protocol == redix.RESP3 {
 			getNumbers = reply.GetMap[string, int64]
 		}
 		numbers, err := getNumbers()
@@ -134,14 +134,14 @@ func testDataTypes(t *testing.T, protocol redigox.Protocol) {
 
 		reply := conn.Cmd("ZRANGE", key, 0, -1, "WITHSCORES")
 		getScores := reply.MGetT2Flat[int64, float64]
-		if protocol == redigox.RESP3 {
+		if protocol == redix.RESP3 {
 			getScores = reply.MGetT2[int64, float64]
 		}
 		scores, err := getScores()
 		require.NoError(t, err)
-		require.Equal(t, []redigox.T2[redigox.T2[int64, float64], [2]bool]{
-			{V0: redigox.T2[int64, float64]{V0: 20, V1: 1.25}, V1: [2]bool{true, true}},
-			{V0: redigox.T2[int64, float64]{V0: 10, V1: 2.5}, V1: [2]bool{true, true}},
+		require.Equal(t, []redix.T2[redix.T2[int64, float64], [2]bool]{
+			{V0: redix.T2[int64, float64]{V0: 20, V1: 1.25}, V1: [2]bool{true, true}},
+			{V0: redix.T2[int64, float64]{V0: 10, V1: 2.5}, V1: [2]bool{true, true}},
 		}, scores)
 	})
 
@@ -169,7 +169,7 @@ func testDataTypes(t *testing.T, protocol redigox.Protocol) {
 			cataniaLng, cataniaLat, "Catania",
 		).Err())
 
-		positions, present, err := conn.Cmd("GEOPOS", key, "Palermo", "missing").MGet[redigox.GeoPos]()
+		positions, present, err := conn.Cmd("GEOPOS", key, "Palermo", "missing").MGet[redix.GeoPos]()
 		require.NoError(t, err)
 		require.Len(t, positions, 2)
 		require.Equal(t, []bool{true, false}, present)
@@ -179,7 +179,7 @@ func testDataTypes(t *testing.T, protocol redigox.Protocol) {
 
 		results, err := conn.Cmd("GEOSEARCH", key, "FROMMEMBER", "Palermo",
 			"BYRADIUS", 200, "km", "ASC", "WITHDIST", "WITHCOORD",
-		).MGetT3[string, float64, redigox.GeoPos]()
+		).MGetT3[string, float64, redix.GeoPos]()
 		require.NoError(t, err)
 		require.Len(t, results, 2)
 		want := []struct {

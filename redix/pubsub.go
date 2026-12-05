@@ -12,7 +12,7 @@
 // License for the specific language governing permissions and limitations
 // under the License.
 
-package redigox
+package redix
 
 import (
 	"context"
@@ -203,7 +203,7 @@ func decodePubSubEvent(reply Value) (PubSubEvent, error) {
 		}
 		return PubSubPong{Data: data}, nil
 	default:
-		return nil, fmt.Errorf("redigox: unknown pubsub event %q", kind)
+		return nil, fmt.Errorf("redix: unknown pubsub event %q", kind)
 	}
 }
 
@@ -211,7 +211,7 @@ func pubSubField[T RedisType](fields ArrayView, index int) (T, error) {
 	var zero T
 	field, ok := fields.Get(index)
 	if !ok {
-		return zero, fmt.Errorf("redigox: missing pubsub field %d", index)
+		return zero, fmt.Errorf("redix: missing pubsub field %d", index)
 	}
 	value, err := convFunc[T]()(field)
 	if err == ErrNil {

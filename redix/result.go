@@ -1,4 +1,4 @@
-package redigox
+package redix
 
 import (
 	"errors"
@@ -72,7 +72,7 @@ func convFunc[T RedisType]() func(Value) (T, error) {
 	case Value:
 		converter = Value.toValue
 	default:
-		panic("redigox: missing RedisType converter")
+		panic("redix: missing RedisType converter")
 	}
 	return converter.(func(Value) (T, error))
 }
@@ -114,7 +114,7 @@ func (r Result) MGet[T RedisType]() ([]T, []bool, error) {
 	for i := range values.Len() {
 		result[i], err = convert(values.at(i))
 		if err != nil && err != ErrNil {
-			return nil, nil, fmt.Errorf("redigox: array element %d: %w", i, err)
+			return nil, nil, fmt.Errorf("redix: array element %d: %w", i, err)
 		}
 		present[i] = err == nil
 	}
@@ -128,7 +128,7 @@ func tupleFieldErrors(present []bool, fieldErrors []error) error {
 	for i, err := range fieldErrors {
 		present[i] = err == nil
 		if err != nil && err != ErrNil {
-			errs = append(errs, fmt.Errorf("redigox: tuple field %d: %w", i, err))
+			errs = append(errs, fmt.Errorf("redix: tuple field %d: %w", i, err))
 		}
 	}
 	return errors.Join(errs...)
@@ -150,11 +150,11 @@ func (r Result) GetMap[K interface {
 	for i := range rows.Len() {
 		row, err := rows.at(i).AsArray()
 		if err != nil {
-			return nil, fmt.Errorf("redigox: map row %d: %w", i, err)
+			return nil, fmt.Errorf("redix: map row %d: %w", i, err)
 		}
 		pair, present, err := getT2(row, convertKey, convertValue)
 		if err != nil {
-			return nil, fmt.Errorf("redigox: map row %d: %w", i, err)
+			return nil, fmt.Errorf("redix: map row %d: %w", i, err)
 		}
 		if present[0] && present[1] {
 			result[pair.V0] = pair.V1
@@ -174,7 +174,7 @@ func (r Result) GetMapFlat[K interface {
 		return nil, err
 	}
 	if values.Len()%2 != 0 {
-		return nil, fmt.Errorf("redigox: expected a multiple of 2 tuple elements, got %d", values.Len())
+		return nil, fmt.Errorf("redix: expected a multiple of 2 tuple elements, got %d", values.Len())
 	}
 	count := values.Len() / 2
 
@@ -184,7 +184,7 @@ func (r Result) GetMapFlat[K interface {
 		start := i * 2
 		pair, present, err := getT2(values.slice(start, start+2), convertKey, convertValue)
 		if err != nil {
-			return nil, fmt.Errorf("redigox: map row %d: %w", i, err)
+			return nil, fmt.Errorf("redix: map row %d: %w", i, err)
 		}
 		if present[0] && present[1] {
 			result[pair.V0] = pair.V1
@@ -219,7 +219,7 @@ func (r Result) MGetT2[R0, R1 RedisType]() ([]T2[T2[R0, R1], [2]bool], error) {
 			result[i].V0, result[i].V1, err = getT2(row, convert0, convert1)
 		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("redigox: tuple row %d: %w", i, err))
+			errs = append(errs, fmt.Errorf("redix: tuple row %d: %w", i, err))
 		}
 	}
 	if len(errs) != 0 {
@@ -235,7 +235,7 @@ func (r Result) MGetT2Flat[R0, R1 RedisType]() ([]T2[T2[R0, R1], [2]bool], error
 		return nil, err
 	}
 	if values.Len()%2 != 0 {
-		return nil, fmt.Errorf("redigox: expected a multiple of 2 tuple elements, got %d", values.Len())
+		return nil, fmt.Errorf("redix: expected a multiple of 2 tuple elements, got %d", values.Len())
 	}
 	convert0 := convFunc[R0]()
 	convert1 := convFunc[R1]()
@@ -246,7 +246,7 @@ func (r Result) MGetT2Flat[R0, R1 RedisType]() ([]T2[T2[R0, R1], [2]bool], error
 		row := values.slice(start, start+2)
 		result[i].V0, result[i].V1, err = getT2(row, convert0, convert1)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("redigox: tuple row %d: %w", i, err))
+			errs = append(errs, fmt.Errorf("redix: tuple row %d: %w", i, err))
 		}
 	}
 	if len(errs) != 0 {
@@ -259,7 +259,7 @@ func getT2[R0, R1 RedisType](row ArrayView, convert0 dataConvFunc[R0], convert1 
 	var tuple T2[R0, R1]
 	var present [2]bool
 	if row.Len() != 2 {
-		return tuple, present, fmt.Errorf("redigox: expected %d tuple fields, got %d", 2, row.Len())
+		return tuple, present, fmt.Errorf("redix: expected %d tuple fields, got %d", 2, row.Len())
 	}
 
 	var errs [2]error
@@ -297,7 +297,7 @@ func (r Result) MGetT3[R0, R1, R2 RedisType]() ([]T2[T3[R0, R1, R2], [3]bool], e
 			result[i].V0, result[i].V1, err = getT3(row, convert0, convert1, convert2)
 		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("redigox: tuple row %d: %w", i, err))
+			errs = append(errs, fmt.Errorf("redix: tuple row %d: %w", i, err))
 		}
 	}
 	if len(errs) != 0 {
@@ -313,7 +313,7 @@ func (r Result) MGetT3Flat[R0, R1, R2 RedisType]() ([]T2[T3[R0, R1, R2], [3]bool
 		return nil, err
 	}
 	if values.Len()%3 != 0 {
-		return nil, fmt.Errorf("redigox: expected a multiple of 3 tuple elements, got %d", values.Len())
+		return nil, fmt.Errorf("redix: expected a multiple of 3 tuple elements, got %d", values.Len())
 	}
 	convert0 := convFunc[R0]()
 	convert1 := convFunc[R1]()
@@ -325,7 +325,7 @@ func (r Result) MGetT3Flat[R0, R1, R2 RedisType]() ([]T2[T3[R0, R1, R2], [3]bool
 		row := values.slice(start, start+3)
 		result[i].V0, result[i].V1, err = getT3(row, convert0, convert1, convert2)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("redigox: tuple row %d: %w", i, err))
+			errs = append(errs, fmt.Errorf("redix: tuple row %d: %w", i, err))
 		}
 	}
 	if len(errs) != 0 {
@@ -338,7 +338,7 @@ func getT3[R0, R1, R2 RedisType](row ArrayView, convert0 dataConvFunc[R0], conve
 	var tuple T3[R0, R1, R2]
 	var present [3]bool
 	if row.Len() != 3 {
-		return tuple, present, fmt.Errorf("redigox: expected %d tuple fields, got %d", 3, row.Len())
+		return tuple, present, fmt.Errorf("redix: expected %d tuple fields, got %d", 3, row.Len())
 	}
 
 	var errs [3]error
@@ -378,7 +378,7 @@ func (r Result) MGetT4[R0, R1, R2, R3 RedisType]() ([]T2[T4[R0, R1, R2, R3], [4]
 			result[i].V0, result[i].V1, err = getT4(row, convert0, convert1, convert2, convert3)
 		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("redigox: tuple row %d: %w", i, err))
+			errs = append(errs, fmt.Errorf("redix: tuple row %d: %w", i, err))
 		}
 	}
 	if len(errs) != 0 {
@@ -394,7 +394,7 @@ func (r Result) MGetT4Flat[R0, R1, R2, R3 RedisType]() ([]T2[T4[R0, R1, R2, R3],
 		return nil, err
 	}
 	if values.Len()%4 != 0 {
-		return nil, fmt.Errorf("redigox: expected a multiple of 4 tuple elements, got %d", values.Len())
+		return nil, fmt.Errorf("redix: expected a multiple of 4 tuple elements, got %d", values.Len())
 	}
 	convert0 := convFunc[R0]()
 	convert1 := convFunc[R1]()
@@ -407,7 +407,7 @@ func (r Result) MGetT4Flat[R0, R1, R2, R3 RedisType]() ([]T2[T4[R0, R1, R2, R3],
 		row := values.slice(start, start+4)
 		result[i].V0, result[i].V1, err = getT4(row, convert0, convert1, convert2, convert3)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("redigox: tuple row %d: %w", i, err))
+			errs = append(errs, fmt.Errorf("redix: tuple row %d: %w", i, err))
 		}
 	}
 	if len(errs) != 0 {
@@ -426,7 +426,7 @@ func getT4[R0, R1, R2, R3 RedisType](
 	var tuple T4[R0, R1, R2, R3]
 	var present [4]bool
 	if row.Len() != 4 {
-		return tuple, present, fmt.Errorf("redigox: expected %d tuple fields, got %d", 4, row.Len())
+		return tuple, present, fmt.Errorf("redix: expected %d tuple fields, got %d", 4, row.Len())
 	}
 
 	var errs [4]error
@@ -468,7 +468,7 @@ func (r Result) MGetT5[R0, R1, R2, R3, R4 RedisType]() ([]T2[T5[R0, R1, R2, R3, 
 			result[i].V0, result[i].V1, err = getT5(row, convert0, convert1, convert2, convert3, convert4)
 		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("redigox: tuple row %d: %w", i, err))
+			errs = append(errs, fmt.Errorf("redix: tuple row %d: %w", i, err))
 		}
 	}
 	if len(errs) != 0 {
@@ -484,7 +484,7 @@ func (r Result) MGetT5Flat[R0, R1, R2, R3, R4 RedisType]() ([]T2[T5[R0, R1, R2, 
 		return nil, err
 	}
 	if values.Len()%5 != 0 {
-		return nil, fmt.Errorf("redigox: expected a multiple of 5 tuple elements, got %d", values.Len())
+		return nil, fmt.Errorf("redix: expected a multiple of 5 tuple elements, got %d", values.Len())
 	}
 	convert0 := convFunc[R0]()
 	convert1 := convFunc[R1]()
@@ -498,7 +498,7 @@ func (r Result) MGetT5Flat[R0, R1, R2, R3, R4 RedisType]() ([]T2[T5[R0, R1, R2, 
 		row := values.slice(start, start+5)
 		result[i].V0, result[i].V1, err = getT5(row, convert0, convert1, convert2, convert3, convert4)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("redigox: tuple row %d: %w", i, err))
+			errs = append(errs, fmt.Errorf("redix: tuple row %d: %w", i, err))
 		}
 	}
 	if len(errs) != 0 {
@@ -519,7 +519,7 @@ func getT5[R0, R1, R2, R3, R4 RedisType](
 	var tuple R
 	var present [5]bool
 	if row.Len() != 5 {
-		return tuple, present, fmt.Errorf("redigox: expected %d tuple fields, got %d", 5, row.Len())
+		return tuple, present, fmt.Errorf("redix: expected %d tuple fields, got %d", 5, row.Len())
 	}
 
 	var errs [5]error
@@ -563,7 +563,7 @@ func (r Result) MGetT6[R0, R1, R2, R3, R4, R5 RedisType]() ([]T2[T6[R0, R1, R2, 
 			result[i].V0, result[i].V1, err = getT6(row, convert0, convert1, convert2, convert3, convert4, convert5)
 		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("redigox: tuple row %d: %w", i, err))
+			errs = append(errs, fmt.Errorf("redix: tuple row %d: %w", i, err))
 		}
 	}
 	if len(errs) != 0 {
@@ -579,7 +579,7 @@ func (r Result) MGetT6Flat[R0, R1, R2, R3, R4, R5 RedisType]() ([]T2[T6[R0, R1, 
 		return nil, err
 	}
 	if values.Len()%6 != 0 {
-		return nil, fmt.Errorf("redigox: expected a multiple of 6 tuple elements, got %d", values.Len())
+		return nil, fmt.Errorf("redix: expected a multiple of 6 tuple elements, got %d", values.Len())
 	}
 	convert0 := convFunc[R0]()
 	convert1 := convFunc[R1]()
@@ -594,7 +594,7 @@ func (r Result) MGetT6Flat[R0, R1, R2, R3, R4, R5 RedisType]() ([]T2[T6[R0, R1, 
 		row := values.slice(start, start+6)
 		result[i].V0, result[i].V1, err = getT6(row, convert0, convert1, convert2, convert3, convert4, convert5)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("redigox: tuple row %d: %w", i, err))
+			errs = append(errs, fmt.Errorf("redix: tuple row %d: %w", i, err))
 		}
 	}
 	if len(errs) != 0 {
@@ -616,7 +616,7 @@ func getT6[R0, R1, R2, R3, R4, R5 RedisType](
 	var tuple R
 	var present [6]bool
 	if row.Len() != 6 {
-		return tuple, present, fmt.Errorf("redigox: expected %d tuple fields, got %d", 6, row.Len())
+		return tuple, present, fmt.Errorf("redix: expected %d tuple fields, got %d", 6, row.Len())
 	}
 
 	var errs [6]error
@@ -662,7 +662,7 @@ func (r Result) MGetT7[R0, R1, R2, R3, R4, R5, R6 RedisType]() ([]T2[T7[R0, R1, 
 			result[i].V0, result[i].V1, err = getT7(row, convert0, convert1, convert2, convert3, convert4, convert5, convert6)
 		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("redigox: tuple row %d: %w", i, err))
+			errs = append(errs, fmt.Errorf("redix: tuple row %d: %w", i, err))
 		}
 	}
 	if len(errs) != 0 {
@@ -678,7 +678,7 @@ func (r Result) MGetT7Flat[R0, R1, R2, R3, R4, R5, R6 RedisType]() ([]T2[T7[R0, 
 		return nil, err
 	}
 	if values.Len()%7 != 0 {
-		return nil, fmt.Errorf("redigox: expected a multiple of 7 tuple elements, got %d", values.Len())
+		return nil, fmt.Errorf("redix: expected a multiple of 7 tuple elements, got %d", values.Len())
 	}
 	convert0 := convFunc[R0]()
 	convert1 := convFunc[R1]()
@@ -694,7 +694,7 @@ func (r Result) MGetT7Flat[R0, R1, R2, R3, R4, R5, R6 RedisType]() ([]T2[T7[R0, 
 		row := values.slice(start, start+7)
 		result[i].V0, result[i].V1, err = getT7(row, convert0, convert1, convert2, convert3, convert4, convert5, convert6)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("redigox: tuple row %d: %w", i, err))
+			errs = append(errs, fmt.Errorf("redix: tuple row %d: %w", i, err))
 		}
 	}
 	if len(errs) != 0 {
@@ -717,7 +717,7 @@ func getT7[R0, R1, R2, R3, R4, R5, R6 RedisType](
 	var tuple R
 	var present [7]bool
 	if row.Len() != 7 {
-		return tuple, present, fmt.Errorf("redigox: expected %d tuple fields, got %d", 7, row.Len())
+		return tuple, present, fmt.Errorf("redix: expected %d tuple fields, got %d", 7, row.Len())
 	}
 
 	var errs [7]error
@@ -765,7 +765,7 @@ func (r Result) MGetT8[R0, R1, R2, R3, R4, R5, R6, R7 RedisType]() ([]T2[T8[R0, 
 			result[i].V0, result[i].V1, err = getT8(row, convert0, convert1, convert2, convert3, convert4, convert5, convert6, convert7)
 		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("redigox: tuple row %d: %w", i, err))
+			errs = append(errs, fmt.Errorf("redix: tuple row %d: %w", i, err))
 		}
 	}
 	if len(errs) != 0 {
@@ -781,7 +781,7 @@ func (r Result) MGetT8Flat[R0, R1, R2, R3, R4, R5, R6, R7 RedisType]() ([]T2[T8[
 		return nil, err
 	}
 	if values.Len()%8 != 0 {
-		return nil, fmt.Errorf("redigox: expected a multiple of 8 tuple elements, got %d", values.Len())
+		return nil, fmt.Errorf("redix: expected a multiple of 8 tuple elements, got %d", values.Len())
 	}
 	convert0 := convFunc[R0]()
 	convert1 := convFunc[R1]()
@@ -798,7 +798,7 @@ func (r Result) MGetT8Flat[R0, R1, R2, R3, R4, R5, R6, R7 RedisType]() ([]T2[T8[
 		row := values.slice(start, start+8)
 		result[i].V0, result[i].V1, err = getT8(row, convert0, convert1, convert2, convert3, convert4, convert5, convert6, convert7)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("redigox: tuple row %d: %w", i, err))
+			errs = append(errs, fmt.Errorf("redix: tuple row %d: %w", i, err))
 		}
 	}
 	if len(errs) != 0 {
@@ -822,7 +822,7 @@ func getT8[R0, R1, R2, R3, R4, R5, R6, R7 RedisType](
 	var tuple R
 	var present [8]bool
 	if row.Len() != 8 {
-		return tuple, present, fmt.Errorf("redigox: expected %d tuple fields, got %d", 8, row.Len())
+		return tuple, present, fmt.Errorf("redix: expected %d tuple fields, got %d", 8, row.Len())
 	}
 
 	var errs [8]error

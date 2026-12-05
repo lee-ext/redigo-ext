@@ -21,3 +21,6 @@
 /coverage.out
 /coverage.html
 /dist/
+
+# Local archive
+/legacy/

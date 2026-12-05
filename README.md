@@ -1,6 +1,6 @@
 # redigo-ext
 
-redigo-ext is a Go 1.27+ Redis and Valkey client forked from Redigo. The `redix` package provides generic query methods for standalone and cluster connections.
+redigo-ext is a Go 1.27+ Redis and Valkey client. The `redix` package provides generic query methods for standalone and cluster connections.
 
 The `redix` package also provides connection pooling, pipelining, transactions, Pub/Sub, and Lua script helpers.
 
@@ -207,4 +207,4 @@ See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 ## License
 
-Redigo is available under the [Apache License, Version 2.0](LICENSE). The cluster client is based on mna/redisc and includes its [BSD 3-Clause license](legacy/redisc/LICENSE).
+redigo-ext is licensed under the [Apache License, Version 2.0](LICENSE). Portions of the cluster client are derived from mna/redisc and retain its [BSD 3-Clause license](LICENSES/BSD-3-Clause-redisc.txt).

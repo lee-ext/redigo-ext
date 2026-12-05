@@ -331,8 +331,8 @@ func streamInfoFields(reply Value) (map[string]Value, error) {
 
 func streamInfoField[T any](fields map[string]Value, name string, dst *T, decode func(Value) (T, error)) error {
 	value, exists := fields[name]
-	if !exists || value.Kind() == KindInvalid {
-		return nil // Optional fields can be absent or null.
+	if !exists {
+		return nil // Map decoding omits null fields.
 	}
 	decoded, err := decode(value)
 	if err != nil {

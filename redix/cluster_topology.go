@@ -67,7 +67,7 @@ func (c *Cluster) refresh() error {
 		c.mu.Unlock()
 
 		for _, pool := range unused {
-			reportErr(pool.Close())
+			_ = pool.Close()
 		}
 		if c.LayoutRefresh != nil {
 			c.LayoutRefresh(old, mapping)

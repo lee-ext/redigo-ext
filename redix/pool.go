@@ -18,11 +18,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha1"
 	"errors"
-	"io"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 )
@@ -432,22 +429,11 @@ func discardConn(conn connWithContext) error {
 	return conn.Close()
 }
 
-var (
-	sentinel     []byte
-	sentinelOnce sync.Once
-)
-
-func initSentinel() {
-	p := make([]byte, 64)
-	if _, err := rand.Read(p); err == nil {
-		sentinel = p
-	} else {
-		h := sha1.New()
-		io.WriteString(h, "Oops, rand failed. Use time instead.")       // nolint: errcheck
-		io.WriteString(h, strconv.FormatInt(time.Now().UnixNano(), 10)) // nolint: errcheck
-		sentinel = h.Sum(nil)
-	}
-}
+var resetSentinel = sync.OnceValue(func() []byte {
+	token := make([]byte, 64)
+	_, _ = rand.Read(token)
+	return token
+})
 
 func (ac *activeConn) Close() error {
 	pc := ac.pc
@@ -500,7 +486,7 @@ func (ac *activeConn) reset(conn connWithContext) error {
 	if ac.state&subscriptionStates != 0 {
 		// To detect the end of the message stream, ask the server to echo
 		// a sentinel value and read until we see that value.
-		sentinelOnce.Do(initSentinel)
+		sentinel := resetSentinel()
 		if err := conn.Send("ECHO", sentinel); err != nil {
 			return err
 		}

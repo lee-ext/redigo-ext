@@ -89,7 +89,7 @@ func DialCluster(startupNodes []string, options ...DialOption) (*Cluster, error)
 		},
 	}
 	if err := cluster.Refresh(); err != nil {
-		reportErr(cluster.Close())
+		_ = cluster.Close()
 		return nil, err
 	}
 	return cluster, nil
@@ -128,7 +128,7 @@ func (c *Cluster) getConnForAddr(addr string, forceDial bool) (connWithContext, 
 	c.mu.Lock()
 	if err := c.err; err != nil {
 		c.mu.Unlock()
-		reportErr(pool.Close())
+		_ = pool.Close()
 		return nil, err
 	}
 	if p = c.pools[addr]; p == nil {
@@ -140,7 +140,7 @@ func (c *Cluster) getConnForAddr(addr string, forceDial bool) (connWithContext, 
 	}
 	c.mu.Unlock()
 	if p != pool {
-		reportErr(pool.Close())
+		_ = pool.Close()
 	}
 	return c.getFromPool(p)
 }
@@ -307,7 +307,7 @@ func (c *Cluster) Close() error {
 
 	// Once closed, pools stays available for Stats and is no longer modified.
 	for _, pool := range pools {
-		reportErr(pool.Close())
+		_ = pool.Close()
 	}
 	return nil
 }

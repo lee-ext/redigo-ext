@@ -293,8 +293,7 @@ func dialContext(ctx context.Context, network, address string, options ...DialOp
 
 	if do.protocol == RESP3 {
 		if err := c.hello(ctx, do.username, do.password, do.clientName); err != nil {
-			c.abortDial()
-			return nil, err
+			return nil, c.fatal(err)
 		}
 	} else {
 		if do.password != "" {
@@ -304,22 +303,19 @@ func dialContext(ctx context.Context, network, address string, options ...DialOp
 			}
 			authArgs = append(authArgs, do.password)
 			if _, err := c.DoContext(ctx, "AUTH", authArgs...); err != nil {
-				c.abortDial()
-				return nil, err
+				return nil, c.fatal(err)
 			}
 		}
 		if do.clientName != "" {
 			if _, err := c.DoContext(ctx, "CLIENT", "SETNAME", do.clientName); err != nil {
-				c.abortDial()
-				return nil, err
+				return nil, c.fatal(err)
 			}
 		}
 	}
 
 	if do.db != 0 {
 		if _, err := c.DoContext(ctx, "SELECT", do.db); err != nil {
-			c.abortDial()
-			return nil, err
+			return nil, c.fatal(err)
 		}
 	}
 
@@ -353,12 +349,6 @@ func (c *conn) hello(ctx context.Context, username, password, clientName string)
 		return protocolError("HELLO did not negotiate RESP3")
 	}
 	return nil
-}
-
-func (c *conn) abortDial() {
-	if c.Err() == nil {
-		reportErr(c.Close())
-	}
 }
 
 var pathDBRegexp = regexp.MustCompile(`/(\d*)\z`)
@@ -605,19 +595,25 @@ func (c *conn) Receive() (Value, error) {
 	return c.receiveWithReadTimeout(c.readTimeout)
 }
 
+func (c *conn) readTimeoutFor(ctx context.Context) (time.Duration, error) {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return c.readTimeout, nil
+	}
+	timeout := time.Until(deadline)
+	if c.readTimeout != 0 && timeout >= c.readTimeout {
+		return c.readTimeout, nil
+	}
+	if timeout <= 0 {
+		return 0, context.DeadlineExceeded
+	}
+	return timeout, nil
+}
+
 func (c *conn) ReceiveContext(ctx context.Context) (Value, error) {
-	var realTimeout time.Duration
-	if dl, ok := ctx.Deadline(); ok {
-		timeout := time.Until(dl)
-		if timeout >= c.readTimeout && c.readTimeout != 0 {
-			realTimeout = c.readTimeout
-		} else if timeout <= 0 {
-			return Value{}, c.fatal(context.DeadlineExceeded)
-		} else {
-			realTimeout = timeout
-		}
-	} else {
-		realTimeout = c.readTimeout
+	timeout, err := c.readTimeoutFor(ctx)
+	if err != nil {
+		return Value{}, c.fatal(err)
 	}
 	endch := make(chan struct{})
 	var r Value
@@ -625,7 +621,7 @@ func (c *conn) ReceiveContext(ctx context.Context) (Value, error) {
 	go func() {
 		defer close(endch)
 
-		r, e = c.receiveWithReadTimeout(realTimeout)
+		r, e = c.receiveWithReadTimeout(timeout)
 	}()
 	select {
 	case <-ctx.Done():
@@ -670,18 +666,9 @@ func (c *conn) Do(cmd string, args ...any) (Value, error) {
 }
 
 func (c *conn) DoContext(ctx context.Context, cmd string, args ...any) (Value, error) {
-	var realTimeout time.Duration
-	if dl, ok := ctx.Deadline(); ok {
-		timeout := time.Until(dl)
-		if timeout >= c.readTimeout && c.readTimeout != 0 {
-			realTimeout = c.readTimeout
-		} else if timeout <= 0 {
-			return Value{}, c.fatal(context.DeadlineExceeded)
-		} else {
-			realTimeout = timeout
-		}
-	} else {
-		realTimeout = c.readTimeout
+	timeout, err := c.readTimeoutFor(ctx)
+	if err != nil {
+		return Value{}, c.fatal(err)
 	}
 	endch := make(chan struct{})
 	var r Value
@@ -689,7 +676,7 @@ func (c *conn) DoContext(ctx context.Context, cmd string, args ...any) (Value, e
 	go func() {
 		defer close(endch)
 
-		r, e = c.do(realTimeout, cmd, args...)
+		r, e = c.do(timeout, cmd, args...)
 	}()
 	select {
 	case <-ctx.Done():

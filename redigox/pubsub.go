@@ -149,9 +149,14 @@ func (p PubSubConn) ReceiveWithCtx(ctx context.Context) (PubSubEvent, error) {
 func decodePubSubEvent(reply Value) (PubSubEvent, error) {
 	var fields ArrayView
 	var err error
-	if reply.Kind() == KindPush {
+	switch reply.Kind() {
+	case KindPush:
 		fields, err = reply.indexItems(KindPush)
-	} else {
+	case KindSimpleStr, KindBulkStr:
+		// RESP3 PING replies as a regular string on a subscribed connection.
+		data, err := reply.ToString()
+		return PubSubPong{Data: data}, err
+	default:
 		fields, err = reply.AsArray()
 	}
 	if err != nil {

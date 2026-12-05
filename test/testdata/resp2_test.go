@@ -31,9 +31,7 @@ func TestDialProtocol(t *testing.T) {
 		called = true
 		return nil, errors.New("unexpected network dial")
 	})
-	_, err := Dial("tcp", "", dial, DialProtocol(RESP3))
-	require.ErrorContains(t, err, "RESP3 connections are not enabled")
-	_, err = Dial("tcp", "", dial, DialProtocol(4))
+	_, err := Dial("tcp", "", dial, DialProtocol(4))
 	require.ErrorContains(t, err, "invalid RESP version 4")
 	require.False(t, called)
 }

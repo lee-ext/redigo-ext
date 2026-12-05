@@ -2,6 +2,7 @@ package redigox
 
 import (
 	"bufio"
+	"bytes"
 	"io"
 	"math"
 	"strings"
@@ -64,25 +65,22 @@ func TestRESP3Values(t *testing.T) {
 }
 
 func TestRESP3DataFromServer(t *testing.T) {
-	connection, err := DialDefaultServer()
+	connection, err := DialDefaultServer(DialProtocol(RESP3), DialReadTimeout(3*time.Second))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, connection.Close()) })
-	c := connection.(*conn)
-	require.NoError(t, c.conn.SetReadDeadline(time.Now().Add(3*time.Second)))
 
 	const key = "resp3:data:hash"
-	require.NoError(t, c.Send("HELLO", 3))
-	require.NoError(t, c.Send("HSET", key, "name", "Lee"))
-	require.NoError(t, c.Send("HGETALL", key))
-	require.NoError(t, c.Send("DEL", key))
-	require.NoError(t, c.Flush())
+	t.Cleanup(func() {
+		_, err := connection.Do("DEL", key)
+		require.NoError(t, err)
+	})
+	require.NoError(t, connection.Send("HSET", key, "name", "Lee"))
+	require.NoError(t, connection.Send("HGETALL", key))
+	require.NoError(t, connection.Flush())
 
-	hello, err := readRESP3(c.br)
+	_, err = connection.Receive()
 	require.NoError(t, err)
-	require.Equal(t, KindMap, hello.Kind())
-	_, err = readRESP3(c.br)
-	require.NoError(t, err)
-	result := receivedResult(readRESP3(c.br))
+	result := receivedResult(connection.ReceiveContext(t.Context()))
 	data, present, err := result.Get[Value]()
 	require.NoError(t, err)
 	require.True(t, present)
@@ -95,8 +93,51 @@ func TestRESP3DataFromServer(t *testing.T) {
 	require.Equal(t, []T2[T2[string, string], [2]bool]{
 		{V0: T2[string, string]{V0: "name", V1: "Lee"}, V1: [2]bool{true, true}},
 	}, pairs)
-	_, err = readRESP3(c.br)
+}
+
+func TestDialRESP3Handshake(t *testing.T) {
+	const hello = "%1\r\n+proto\r\n:3\r\n"
+	var written bytes.Buffer
+	query, err := Dial("tcp", "", dialTestConn(hello+"+OK\r\n", &written),
+		DialProtocol(RESP3), DialPassword("test"), DialClientName("redigox"), DialDatabase(2))
 	require.NoError(t, err)
+	t.Cleanup(query.Close)
+	require.Equal(t,
+		"*7\r\n$5\r\nHELLO\r\n$1\r\n3\r\n$4\r\nAUTH\r\n$7\r\ndefault\r\n$4\r\ntest\r\n$7\r\nSETNAME\r\n$7\r\nredigox\r\n"+
+			"*2\r\n$6\r\nSELECT\r\n$1\r\n2\r\n",
+		written.String())
+
+	_, err = Dial("tcp", "", dialTestConn("-WRONGPASS invalid credentials\r\n", io.Discard), DialProtocol(RESP3))
+	require.ErrorIs(t, err, Error("WRONGPASS invalid credentials"))
+	_, err = Dial("tcp", "", dialTestConn("+OK\r\n", io.Discard), DialProtocol(RESP3))
+	require.ErrorContains(t, err, "HELLO 3 did not return a map")
+	_, err = Dial("tcp", "", dialTestConn("%1\r\n+proto\r\n:2\r\n", io.Discard), DialProtocol(RESP3))
+	require.ErrorContains(t, err, "HELLO did not negotiate RESP3")
+}
+
+func TestRESP3CommandRepliesAndPushes(t *testing.T) {
+	const hello = "%1\r\n+proto\r\n:3\r\n"
+	const push = ">2\r\n+invalidate\r\n*1\r\n+key\r\n"
+	const attributed = "|1\r\n+source\r\n+server\r\n:42\r\n"
+	query, err := Dial("tcp", "", dialTestConn(hello+push+attributed+push+":7\r\n"+push+":8\r\n", io.Discard), DialProtocol(RESP3))
+	require.NoError(t, err)
+	t.Cleanup(query.Close)
+	number, present, err := query.CmdWithCtx(t.Context(), "INCR", "key").Get[int64]()
+	require.NoError(t, err)
+	require.True(t, present)
+	require.EqualValues(t, 42, number)
+
+	require.NoError(t, query.Send("INCR", "key"))
+	require.NoError(t, query.Send("INCR", "key"))
+	require.NoError(t, query.Flush())
+	event, present, err := query.Receive().Get[Value]()
+	require.NoError(t, err)
+	require.True(t, present)
+	require.Equal(t, KindPush, event.Kind())
+	values, flags, err := receivedResult(query.c.Do("")).MGet[int64]()
+	require.NoError(t, err)
+	require.Equal(t, []int64{7, 8}, values)
+	require.Equal(t, []bool{true, true}, flags)
 }
 
 func TestRESP3MapResult(t *testing.T) {

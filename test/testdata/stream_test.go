@@ -60,68 +60,35 @@ func TestStreamGetField(t *testing.T) {
 }
 
 func TestRESP3StreamReply(t *testing.T) {
-	connection, err := DialDefaultServer()
+	connection, err := DialDefaultServer(DialProtocol(RESP3), DialReadTimeout(3*time.Second))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, connection.Close()) })
-	c := connection.(*conn)
-	require.NoError(t, c.conn.SetReadDeadline(time.Now().Add(3*time.Second)))
 
 	const key = "resp3:stream:reply"
-	require.NoError(t, c.Send("HELLO", 3))
-	require.NoError(t, c.Send("XADD", key, "1-0", "field", "value"))
-	require.NoError(t, c.Send("XREAD", "STREAMS", key, "0"))
-	require.NoError(t, c.Send("DEL", key))
-	require.NoError(t, c.Flush())
-
-	_, err = readRESP3(c.br) // HELLO
+	t.Cleanup(func() {
+		_, err := connection.Do("DEL", key)
+		require.NoError(t, err)
+	})
+	stream := wrapStreamConn(connection)
+	_, err = stream.Add(key, "1-0", "field", "value")
 	require.NoError(t, err)
-	_, err = readRESP3(c.br) // XADD
-	require.NoError(t, err)
-	reply, err := readRESP3(c.br)
-	require.NoError(t, err)
-	require.Equal(t, KindMap, reply.Kind())
-	items, err := reply.AsArray()
-	require.NoError(t, err)
-	batches, err := decodeStreamItems(items, "reply", streamReply)
+	batches, err := stream.ReadWithCtx(t.Context(), 0, 0, StreamCursor{Key: key, ID: "0"})
 	require.NoError(t, err)
 	require.Equal(t, []StreamBatch{{Name: key, Messages: []StreamMsg{{
 		ID:     "1-0",
 		Fields: []T2[string, []byte]{{V0: "field", V1: []byte("value")}},
 	}}}}, batches)
-	_, err = readRESP3(c.br) // DEL
-	require.NoError(t, err)
-}
-
-type streamRESP3Conn struct{ *conn }
-
-func (c streamRESP3Conn) Do(cmd string, args ...any) (Value, error) {
-	if err := c.writeCommand(cmd, args); err != nil {
-		return Value{}, err
-	}
-	if err := c.bw.Flush(); err != nil {
-		return Value{}, err
-	}
-	reply, err := readRESP3(c.br)
-	if err == nil {
-		err = reply.serverError()
-	}
-	return reply, err
 }
 
 func TestStreamManagement(t *testing.T) {
-	for _, protocol := range []string{"RESP2", "RESP3"} {
-		t.Run(protocol, func(t *testing.T) {
-			raw, err := DialDefaultServer(DialReadTimeout(3 * time.Second))
+	for _, protocol := range []struct {
+		name    string
+		version Protocol
+	}{{"RESP2", RESP2}, {"RESP3", RESP3}} {
+		t.Run(protocol.name, func(t *testing.T) {
+			raw, err := DialDefaultServer(DialProtocol(protocol.version), DialReadTimeout(3*time.Second))
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, raw.Close()) })
-			if protocol == "RESP3" {
-				c := raw.(*conn)
-				require.NoError(t, c.conn.SetReadDeadline(time.Now().Add(3*time.Second)))
-				raw = streamRESP3Conn{c}
-				hello, err := raw.Do("HELLO", 3)
-				require.NoError(t, err)
-				require.Equal(t, KindMap, hello.Kind())
-			}
 			stream := wrapStreamConn(raw)
 			const key, group = "test:stream:management", "workers"
 			t.Cleanup(func() {
@@ -141,7 +108,7 @@ func TestStreamManagement(t *testing.T) {
 			require.NoError(t, err)
 			_, err = stream.Add(key, "2-0", "item", "second")
 			require.NoError(t, err)
-			_, err = raw.Do("XREADGROUP", "GROUP", group, "worker-1", "STREAMS", key, ">")
+			_, err = stream.ReadGroup(group, "worker-1", 0, 0, StreamCursor{Key: key, ID: ">"})
 			require.NoError(t, err)
 
 			pending, err = stream.Pending(key, group)

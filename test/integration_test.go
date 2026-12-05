@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func integrationPool(t *testing.T) *redigox.Pool {
+func integrationPool(t *testing.T, protocol redigox.Protocol) *redigox.Pool {
 	t.Helper()
 	username := os.Getenv("REDIGOX_TEST_USERNAME")
 	password := os.Getenv("REDIGOX_TEST_PASSWORD")
@@ -25,6 +25,7 @@ func integrationPool(t *testing.T) *redigox.Pool {
 		redigox.DialConnectTimeout(3*time.Second),
 		redigox.DialReadTimeout(3*time.Second),
 		redigox.DialWriteTimeout(3*time.Second),
+		redigox.DialProtocol(protocol),
 	)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, pool.Close()) })

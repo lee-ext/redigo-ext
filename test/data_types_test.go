@@ -11,7 +11,15 @@ import (
 
 // TestDataTypes runs against a local Redis or Valkey instance.
 func TestDataTypes(t *testing.T) {
-	pool := integrationPool(t)
+	for _, protocol := range []redigox.Protocol{redigox.RESP2, redigox.RESP3} {
+		t.Run("RESP"+strconv.Itoa(int(protocol)), func(t *testing.T) {
+			testDataTypes(t, protocol)
+		})
+	}
+}
+
+func testDataTypes(t *testing.T, protocol redigox.Protocol) {
+	pool := integrationPool(t, protocol)
 
 	t.Run("concurrent queries", func(t *testing.T) {
 		for i := range 8 {
@@ -77,7 +85,12 @@ func TestDataTypes(t *testing.T) {
 		key := keyFor("hash")
 		require.NoError(t, conn.Cmd("HSET", key, "name", "Ada", "role", "admin").Err())
 
-		fields, err := conn.Cmd("HGETALL", key).GetMapFlat[string, string]()
+		reply := conn.Cmd("HGETALL", key)
+		getFields := reply.GetMapFlat[string, string]
+		if protocol == redigox.RESP3 {
+			getFields = reply.GetMap[string, string]
+		}
+		fields, err := getFields()
 		require.NoError(t, err)
 		require.Equal(t, map[string]string{"name": "Ada", "role": "admin"}, fields)
 
@@ -85,7 +98,12 @@ func TestDataTypes(t *testing.T) {
 		err = conn.Cmd("HSET", numericKey, "balance", int64(-42), "visits", int64(0)).Err()
 		require.NoError(t, err)
 
-		numbers, err := conn.Cmd("HGETALL", numericKey).GetMapFlat[string, int64]()
+		reply = conn.Cmd("HGETALL", numericKey)
+		getNumbers := reply.GetMapFlat[string, int64]
+		if protocol == redigox.RESP3 {
+			getNumbers = reply.GetMap[string, int64]
+		}
+		numbers, err := getNumbers()
 		require.NoError(t, err)
 		require.Equal(t, map[string]int64{"balance": -42, "visits": 0}, numbers)
 	})
@@ -114,7 +132,12 @@ func TestDataTypes(t *testing.T) {
 		require.Equal(t, []string{"20", "10"}, members)
 		require.Equal(t, []bool{true, true}, present)
 
-		scores, err := conn.Cmd("ZRANGE", key, 0, -1, "WITHSCORES").MGetT2Flat[int64, float64]()
+		reply := conn.Cmd("ZRANGE", key, 0, -1, "WITHSCORES")
+		getScores := reply.MGetT2Flat[int64, float64]
+		if protocol == redigox.RESP3 {
+			getScores = reply.MGetT2[int64, float64]
+		}
+		scores, err := getScores()
 		require.NoError(t, err)
 		require.Equal(t, []redigox.T2[redigox.T2[int64, float64], [2]bool]{
 			{V0: redigox.T2[int64, float64]{V0: 20, V1: 1.25}, V1: [2]bool{true, true}},

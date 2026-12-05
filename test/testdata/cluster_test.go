@@ -40,6 +40,20 @@ func TestClusterRedis(t *testing.T) {
 
 	t.Run("refresh", func(t *testing.T) { testClusterRefresh(t, ports) })
 	t.Run("typed queries", func(t *testing.T) { testClusterQueries(t, ports) })
+	t.Run("RESP3", func(t *testing.T) {
+		cluster, err := DialCluster(ports, DialProtocol(RESP3), DialReadTimeout(2*time.Second))
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, cluster.Close()) })
+		query := cluster.GetQuery()
+		t.Cleanup(query.Close)
+
+		const key = "cluster:resp3:hash"
+		t.Cleanup(func() { require.NoError(t, query.Cmd("DEL", key).Err()) })
+		require.NoError(t, query.Cmd("HSET", key, "count", 42).Err())
+		fields, err := query.CmdWithCtx(t.Context(), "HGETALL", key).GetMap[string, int64]()
+		require.NoError(t, err)
+		require.Equal(t, map[string]int64{"count": 42}, fields)
+	})
 	t.Run("sharded pubsub", func(t *testing.T) { testClusterShardPubSub(t, ports) })
 	t.Run("needs refresh", func(t *testing.T) { testClusterNeedsRefresh(t, ports) })
 	t.Run("close", func(t *testing.T) { testClusterClose(t, ports) })

@@ -5,6 +5,7 @@ Go 1.27+ Redis and Valkey client for standalone and cluster deployments. The for
 ## Connections and commands
 
 - Use `redigox.DialPool("tcp", addr, opts...)` for standalone pooling and `redigox.DialCluster(addrs, opts...)` for a cluster. `redigox.Dial` returns a direct `QueryConn`.
+- Connections default to RESP2. Use `redigox.DialProtocol(redigox.RESP3)` to negotiate RESP3.
 - Share the pool or cluster across goroutines. Borrow with `GetQuery()`, `GetPubSub()`, or `GetStream()` and call `Close()` when done.
 - `conn.Cmd("GET", key).Get[string]()` returns `(value, present, err)`. Check `present` for a null reply. Use `conn.Cmd(...).Err()` for writes, `MGet[T]()` for arrays of values, and `GetT2` through `GetT8` for tuples. Use `MGetTN` for nested rows and `MGetTNFlat` for flat rows, with `N` from 2 through 8. Use `GetMap` for RESP3 maps or nested pairs and `GetMapFlat` for flat arrays of alternating keys and values such as RESP2 `HGETALL`.
 - For pipelines, call `Send` per command, then `Flush`, then `Receive` once per command in order. For Lua, create a script with `NewScript` and call `conn.Eval(script, keysAndArgs...)`.

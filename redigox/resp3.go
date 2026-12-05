@@ -1,4 +1,3 @@
-//nolint:unused // The RESP3 decoder is kept separate until connections support negotiation.
 package redigox
 
 import (
@@ -12,6 +11,48 @@ const resp3Streamed = -1
 func readRESP3(reader *bufio.Reader) (Value, error) {
 	raw, err := readRESPFrame(reader, nil, true, 0)
 	return Value{raw: raw}, err
+}
+
+// withoutAttributes exposes the reply that follows RESP3 attribute metadata.
+func (v Value) withoutAttributes() (Value, error) {
+	for v.Kind() == KindAttributes {
+		items, count, ok := v.aggregate(KindAttributes)
+		if !ok {
+			return Value{}, protocolError("invalid RESP3 attributes")
+		}
+		raw, _, err := skipDataItems(items, KindAttributes, count-1, 1)
+		if err != nil {
+			return Value{}, err
+		}
+		v = Value{raw: raw}
+	}
+	return v, nil
+}
+
+// isCommandReply includes Pub/Sub acknowledgments, which replace normal
+// command replies. Other push frames arrive independently of commands.
+func (v Value) isCommandReply() bool {
+	if v.Kind() != KindPush {
+		return true
+	}
+	items, count, ok := v.aggregate(KindPush)
+	if !ok || count == 0 {
+		return false
+	}
+	tail, err := skipDataValue(items, 1)
+	if err != nil {
+		return false
+	}
+	event := Value{raw: items[:len(items)-len(tail)]}
+	payload, err := event.stringPayload()
+	if err != nil {
+		return false
+	}
+	switch stringView(payload) {
+	case "subscribe", "psubscribe", "ssubscribe", "unsubscribe", "punsubscribe", "sunsubscribe", "pong":
+		return true
+	}
+	return false
 }
 
 func readRESP3Extra(reader *bufio.Reader, raw []byte, kind DataKind, payload []byte, depth int) ([]byte, error) {

@@ -12,7 +12,7 @@ import (
 )
 
 func TestPubSub(t *testing.T) {
-	pool := integrationPool(t)
+	pool := integrationPool(t, redigox.RESP3)
 	prefix := "redigo:test:pubsub:" + rand.Text() + ":"
 	channel, pattern := prefix+"direct", prefix+"events:*"
 	patternChannel := prefix + "events:order"
@@ -73,4 +73,16 @@ func TestPubSub(t *testing.T) {
 	receive(redigox.Subscribe{Action: "punsubscribe", Channel: pattern, Count: 0})
 	publish(channel, directPayload, 0)
 	publish(patternChannel, patternPayload, 0)
+
+	// Leave an active subscription for the pool to remove when returning the connection.
+	require.NoError(t, sub.Subscribe(channel))
+	receive(redigox.Subscribe{Action: "subscribe", Channel: channel, Count: 1})
+	sub.Close()
+	reused := pool.GetQuery()
+	defer reused.Close()
+	pong, present, err := reused.Cmd("PING").Get[string]()
+	require.NoError(t, err)
+	require.True(t, present)
+	require.Equal(t, "PONG", pong)
+	publish(channel, directPayload, 0)
 }

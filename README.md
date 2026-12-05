@@ -42,6 +42,8 @@ func main() {
 
 Share the pool across goroutines and borrow a connection with `GetQuery`, `GetPubSub`, or `GetStream` on either a pool or a cluster. Call `Close` after use. Use `pool.GetQueryWithCtx(ctx)` to limit how long borrowing a query connection can take. `Dial` and `DialURL` return a direct `QueryConn`.
 
+Connections use RESP2 by default. Pass `redigox.DialProtocol(redigox.RESP3)` to `Dial`, `DialURL`, `DialPool`, or `DialCluster` to negotiate RESP3 with `HELLO 3`. The server must support RESP3. Authentication and the client name can be sent in the handshake. [HELLO](https://redis.io/docs/latest/commands/hello/)
+
 Use `conn.Cmd(command, args...).Err()` when you only need to check for a command error.
 
 Cleanup errors are written to standard error by default. Use `redigox.SetErrorHandler(func(err error) { log.Print(err) })` to route them to your own logger, or pass `nil` to disable reporting.
@@ -197,7 +199,7 @@ if present {
 
 Run `go test -race ./...` with `redis-server` available. Integration tests live in `test`, the white-box suite lives in `test/testdata`, and the mock Redis server and its RESP codecs live in `test/redisfixture`. The runner uses a Go overlay to compile the white-box suite in `redigox`. Run the PING benchmark with `go test -v ./test -run '^TestWhitebox$' -whitebox.bench '^BenchmarkDoPing$'`.
 
-The data type, Stream, and Pub/Sub integration tests connect to Redis or Valkey at `127.0.0.1:6379`. Set `REDIGOX_TEST_USERNAME` and `REDIGOX_TEST_PASSWORD` for the `go test ./test` process. The tests skip if both variables are unset and delete any keys they create. [Test source](test)
+The data type, Stream, and Pub/Sub integration tests connect to Redis or Valkey at `127.0.0.1:6379` and require RESP3 support. Set `REDIGOX_TEST_USERNAME` and `REDIGOX_TEST_PASSWORD` for the `go test ./test` process. The tests skip if both variables are unset and delete any keys they create. [Test source](test)
 
 ## Contributing
 

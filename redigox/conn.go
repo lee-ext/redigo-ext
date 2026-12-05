@@ -30,6 +30,8 @@ import (
 
 // conn is the low-level implementation of connection
 type conn struct {
+	protocol Protocol
+
 	// Shared
 	mu      sync.Mutex
 	pending int
@@ -82,7 +84,7 @@ type dialOptions struct {
 }
 
 // DialProtocol selects the protocol version. The default is RESP2.
-// Selecting RESP3 returns a dialing error until RESP3 is enabled on connections.
+// RESP3 is negotiated with HELLO 3 when the connection opens.
 func DialProtocol(protocol Protocol) DialOption {
 	return DialOption{func(do *dialOptions) {
 		do.protocol = protocol
@@ -238,11 +240,7 @@ func dialContext(ctx context.Context, network, address string, options ...DialOp
 	for _, option := range options {
 		option.f(&do)
 	}
-	switch do.protocol {
-	case RESP2:
-	case RESP3:
-		return nil, errors.New("redigox: RESP3 connections are not enabled")
-	default:
+	if do.protocol != RESP2 && do.protocol != RESP3 {
 		return nil, fmt.Errorf("redigox: invalid RESP version %d", do.protocol)
 	}
 	if do.dialContext == nil {
@@ -291,23 +289,30 @@ func dialContext(ctx context.Context, network, address string, options ...DialOp
 	}
 
 	c := newConn(netConn, do.readTimeout, do.writeTimeout)
+	c.protocol = do.protocol
 
-	if do.password != "" {
-		authArgs := make([]any, 0, 2)
-		if do.username != "" {
-			authArgs = append(authArgs, do.username)
-		}
-		authArgs = append(authArgs, do.password)
-		if _, err := c.DoContext(ctx, "AUTH", authArgs...); err != nil {
+	if do.protocol == RESP3 {
+		if err := c.hello(ctx, do.username, do.password, do.clientName); err != nil {
 			c.abortDial()
 			return nil, err
 		}
-	}
-
-	if do.clientName != "" {
-		if _, err := c.DoContext(ctx, "CLIENT", "SETNAME", do.clientName); err != nil {
-			c.abortDial()
-			return nil, err
+	} else {
+		if do.password != "" {
+			authArgs := make([]any, 0, 2)
+			if do.username != "" {
+				authArgs = append(authArgs, do.username)
+			}
+			authArgs = append(authArgs, do.password)
+			if _, err := c.DoContext(ctx, "AUTH", authArgs...); err != nil {
+				c.abortDial()
+				return nil, err
+			}
+		}
+		if do.clientName != "" {
+			if _, err := c.DoContext(ctx, "CLIENT", "SETNAME", do.clientName); err != nil {
+				c.abortDial()
+				return nil, err
+			}
 		}
 	}
 
@@ -319,6 +324,35 @@ func dialContext(ctx context.Context, network, address string, options ...DialOp
 	}
 
 	return c, nil
+}
+
+func (c *conn) hello(ctx context.Context, username, password, clientName string) error {
+	args := []any{3}
+	if password != "" {
+		if username == "" {
+			username = "default"
+		}
+		args = append(args, "AUTH", username, password)
+	}
+	if clientName != "" {
+		args = append(args, "SETNAME", clientName)
+	}
+	reply, err := c.DoContext(ctx, "HELLO", args...)
+	if err != nil {
+		return err
+	}
+	if reply.Kind() != KindMap {
+		return protocolError("HELLO 3 did not return a map")
+	}
+	fields, err := receivedResult(reply, nil).GetMap[string, Value]()
+	if err != nil {
+		return fmt.Errorf("redigox: invalid HELLO 3 reply: %w", err)
+	}
+	version, err := fields["proto"].ToInt64()
+	if err != nil || version != int64(RESP3) {
+		return protocolError("HELLO did not negotiate RESP3")
+	}
+	return nil
 }
 
 func (c *conn) abortDial() {
@@ -409,6 +443,7 @@ func dialURLContext(ctx context.Context, rawurl string, options ...DialOption) (
 // newConn returns a new Redigo connection for the given net connection.
 func newConn(netConn net.Conn, readTimeout, writeTimeout time.Duration) *conn {
 	return &conn{
+		protocol:     RESP2,
 		conn:         netConn,
 		bw:           bufio.NewWriter(netConn),
 		br:           bufio.NewReader(netConn),
@@ -609,7 +644,7 @@ func (c *conn) receiveWithReadTimeout(timeout time.Duration) (reply Value, err e
 		return Value{}, c.fatal(err)
 	}
 
-	if reply, err = readRESP2(c.br); err != nil {
+	if reply, err = c.readValue(); err != nil {
 		return Value{}, c.fatal(err)
 	}
 	// When using pub/sub, the number of receives can be greater than the
@@ -620,7 +655,7 @@ func (c *conn) receiveWithReadTimeout(timeout time.Duration) (reply Value, err e
 	// The pending field is decremented after the reply is read to handle the
 	// case where Receive is called before Send.
 	c.mu.Lock()
-	if c.pending > 0 {
+	if c.pending > 0 && (c.protocol != RESP3 || reply.isCommandReply()) {
 		c.pending -= 1
 	}
 	c.mu.Unlock()
@@ -702,10 +737,18 @@ func (c *conn) do(readTimeout time.Duration, cmd string, args ...any) (Value, er
 		raw := strconv.AppendInt([]byte{'*'}, int64(pending), 10)
 		raw = append(raw, respCRLF...)
 		for range pending {
-			var err error
-			raw, err = readRESPFrame(c.br, raw, false, 0)
-			if err != nil {
-				return Value{}, c.fatal(err)
+			if c.protocol == RESP3 {
+				reply, err := c.readCommandReply()
+				if err != nil {
+					return Value{}, c.fatal(err)
+				}
+				raw = append(raw, reply.raw...)
+			} else {
+				var err error
+				raw, err = readRESPFrame(c.br, raw, false, 0)
+				if err != nil {
+					return Value{}, c.fatal(err)
+				}
 			}
 		}
 		return Value{raw: raw}, nil
@@ -715,7 +758,7 @@ func (c *conn) do(readTimeout time.Duration, cmd string, args ...any) (Value, er
 	var reply Value
 	for i := 0; i <= pending; i++ {
 		var e error
-		if reply, e = readRESP2(c.br); e != nil {
+		if reply, e = c.readCommandReply(); e != nil {
 			return Value{}, c.fatal(e)
 		}
 		if e := reply.serverError(); e != nil && err == nil {
@@ -723,4 +766,27 @@ func (c *conn) do(readTimeout time.Duration, cmd string, args ...any) (Value, er
 		}
 	}
 	return reply, err
+}
+
+func (c *conn) readValue() (Value, error) {
+	if c.protocol != RESP3 {
+		return readRESP2(c.br)
+	}
+	reply, err := readRESP3(c.br)
+	if err != nil {
+		return Value{}, err
+	}
+	return reply.withoutAttributes()
+}
+
+func (c *conn) readCommandReply() (Value, error) {
+	if c.protocol != RESP3 {
+		return readRESP2(c.br)
+	}
+	for {
+		reply, err := c.readValue()
+		if err != nil || reply.isCommandReply() {
+			return reply, err
+		}
+	}
 }

@@ -11,7 +11,7 @@ import (
 )
 
 func TestStream(t *testing.T) {
-	pool := integrationPool(t)
+	pool := integrationPool(t, redigox.RESP3)
 	key := "redigo:test:stream:" + rand.Text()
 	t.Cleanup(func() {
 		conn := pool.GetQuery()

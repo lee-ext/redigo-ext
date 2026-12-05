@@ -212,7 +212,7 @@ func DialUseTLS(useTLS bool) DialOption {
 // Dial connects to the Redis server at the given network and
 // address using the specified options.
 func Dial(network, address string, options ...DialOption) (QueryConn, error) {
-	return DialContext(context.Background(), network, address, options...)
+	return DialContext(baseCtx(), network, address, options...)
 }
 
 type tlsHandshakeTimeoutError struct{}
@@ -365,7 +365,7 @@ var pathDBRegexp = regexp.MustCompile(`/(\d*)\z`)
 
 // DialURL wraps DialURLContext using context.Background.
 func DialURL(rawurl string, options ...DialOption) (QueryConn, error) {
-	return DialURLContext(context.Background(), rawurl, options...)
+	return DialURLContext(baseCtx(), rawurl, options...)
 }
 
 // DialURLContext connects to a Redis server at the given URL using the Redis

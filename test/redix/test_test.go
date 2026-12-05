@@ -206,7 +206,7 @@ func DefaultServerAddr() (string, error) {
 // DialDefaultServer starts the test server if not already started and dials a
 // connection to the server.
 func DialDefaultServer(options ...DialOption) (connWithContext, error) {
-	return DialDefaultServerContext(context.Background(), options...)
+	return DialDefaultServerContext(baseCtx(), options...)
 }
 
 // DialDefaultServerContext starts the test server if not already started and
@@ -249,11 +249,11 @@ func TestMain(m *testing.M) {
 }
 
 func dial(network, address string, options ...DialOption) (connWithContext, error) {
-	return dialContext(context.Background(), network, address, options...)
+	return dialContext(baseCtx(), network, address, options...)
 }
 
 func dialURL(address string, options ...DialOption) (connWithContext, error) {
-	return dialURLContext(context.Background(), address, options...)
+	return dialURLContext(baseCtx(), address, options...)
 }
 
 func dialTimeout(network, address string, connectTimeout, readTimeout, writeTimeout time.Duration) (connWithContext, error) {

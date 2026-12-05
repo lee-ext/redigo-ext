@@ -600,7 +600,7 @@ func TestDialContextFunc(t *testing.T) {
 		return &testConn{}, nil
 	}
 
-	_, err := dialContext(context.Background(), "", "", DialContextFunc(f))
+	_, err := dialContext(baseCtx(), "", "", DialContextFunc(f))
 	if err != nil {
 		t.Fatalf("DialContext returned %v", err)
 	}
@@ -616,7 +616,7 @@ func TestDialContext_CanceledContext(t *testing.T) {
 		t.Fatalf("DefaultServerAddr returned %v", err)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(baseCtx())
 	cancel()
 
 	if _, err = dialContext(ctx, "tcp", addr); err == nil {
@@ -913,7 +913,7 @@ func ExampleDial() {
 
 // Connect to local instance of Redis running on the default port using the provided context.
 func ExampleDialContext() {
-	ctx := context.Background()
+	ctx := baseCtx()
 	c, err := dialContext(ctx, "tcp", ":6379")
 	if err != nil {
 		// handle error

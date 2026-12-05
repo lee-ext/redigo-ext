@@ -46,7 +46,7 @@ func testcontext(t *testing.T, c connWithContext) {
 	if testReplyValue(r) != int64(-1) || e != nil {
 		t.Errorf("Do() = %v, %v, want %v, %v", r, e, -1, nil)
 	}
-	ctx, f := context.WithTimeout(context.Background(), time.Minute)
+	ctx, f := context.WithTimeout(baseCtx(), time.Minute)
 	defer f()
 	r, e = c.DoContext(ctx, "PING")
 	if testReplyValue(r) != int64(1) || e != nil {

@@ -111,7 +111,7 @@ func (c *Cluster) getConnForAddr(addr string, forceDial bool) (connWithContext, 
 		return nil, err
 	}
 	if c.CreatePool == nil || forceDial {
-		return dialContext(context.Background(), "tcp", addr, c.DialOptions...)
+		return dialContext(baseCtx(), "tcp", addr, c.DialOptions...)
 	}
 	if p != nil {
 		return c.getFromPool(p)
@@ -146,7 +146,7 @@ func (c *Cluster) getConnForAddr(addr string, forceDial bool) (connWithContext, 
 }
 
 func (c *Cluster) getFromPool(p *Pool) (connWithContext, error) {
-	ctx := context.Background()
+	ctx := baseCtx()
 	if c.PoolWaitTime > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, c.PoolWaitTime)

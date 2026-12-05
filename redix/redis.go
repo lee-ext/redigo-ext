@@ -55,6 +55,10 @@ type connWithContext interface {
 
 var errNoConn = errors.New("redix: no connection")
 
+func baseCtx() context.Context {
+	return context.Background()
+}
+
 func closeConn(c connWithContext) {
 	if c != nil {
 		reportErr(c.Close())

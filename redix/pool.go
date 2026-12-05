@@ -105,7 +105,7 @@ type Pool struct {
 // The pool keeps up to two idle connections and expires them after one minute.
 func DialPool(network, address string, options ...DialOption) (*Pool, error) {
 	pool := newDialPool(network, address, options...)
-	conn, err := pool.acquire(context.Background())
+	conn, err := pool.acquire(baseCtx())
 	if err != nil {
 		reportErr(pool.Close())
 		return nil, err
@@ -146,7 +146,7 @@ func (p *Pool) GetStream() StreamConn {
 }
 
 func (p *Pool) borrowConn() connWithContext {
-	conn, err := p.acquire(context.Background())
+	conn, err := p.acquire(baseCtx())
 	if err != nil {
 		return errorConn{err}
 	}

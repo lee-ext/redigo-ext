@@ -74,7 +74,7 @@ func (s StreamConn) CreateGroup(key, group, id string, mkStream bool) error {
 // time, and a negative block lets the server wait indefinitely.
 // A missing reply or server-side block timeout returns nil, nil.
 func (s StreamConn) Read(count int, block time.Duration, cursors ...StreamCursor) ([]StreamBatch, error) {
-	return s.ReadWithCtx(context.Background(), count, block, cursors...)
+	return s.ReadWithCtx(baseCtx(), count, block, cursors...)
 }
 
 // ReadWithCtx is like Read with cancellation. Canceling an in-flight read
@@ -86,7 +86,7 @@ func (s StreamConn) ReadWithCtx(ctx context.Context, count int, block time.Durat
 // ReadGroup reads entries for a consumer. Use ">" as the cursor ID for
 // new entries, and Ack after processing them. Count and block follow Read.
 func (s StreamConn) ReadGroup(group, consumer string, count int, block time.Duration, cursors ...StreamCursor) ([]StreamBatch, error) {
-	return s.ReadGroupWithCtx(context.Background(), group, consumer, count, block, cursors...)
+	return s.ReadGroupWithCtx(baseCtx(), group, consumer, count, block, cursors...)
 }
 
 // ReadGroupWithCtx is like ReadGroup with the cancellation behavior of

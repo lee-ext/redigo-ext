@@ -27,7 +27,7 @@ func TestStandaloneRedis(t *testing.T) {
 		}
 		err := c.Refresh()
 		if assert.Error(t, err, "Refresh") {
-			assert.Contains(t, err.Error(), "redix: cluster all nodes failed", "expected redisc error message")
+			assert.Contains(t, err.Error(), "redix: cluster all nodes failed")
 			assert.Contains(t, err.Error(), "cluster support disabled", "expected redis error message")
 		}
 	})

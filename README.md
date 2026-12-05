@@ -207,4 +207,4 @@ See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 ## License
 
-redigo-ext is licensed under the [Apache License, Version 2.0](LICENSE). Portions of the cluster client are derived from mna/redisc and retain its [BSD 3-Clause license](LICENSES/BSD-3-Clause-redisc.txt).
+redigo-ext is licensed under the [Apache License, Version 2.0](LICENSE). See [LICENSES](LICENSES) for third-party license notices.

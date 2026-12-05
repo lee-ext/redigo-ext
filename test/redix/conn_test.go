@@ -104,7 +104,7 @@ func TestPreparedCommandExecution(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	require.Empty(t, wire.String())
 
-	var result ExecRes = set.Exec()
+	var result OneRes = set.Exec()
 	status, present, err := result.Get[string]()
 	require.NoError(t, err)
 	require.True(t, present)

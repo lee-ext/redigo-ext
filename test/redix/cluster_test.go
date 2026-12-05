@@ -169,6 +169,24 @@ func testClusterQueries(t *testing.T, ports []string) {
 		require.Equal(t, int64(42), number)
 	})
 
+	t.Run("list pop routes by the first key", func(t *testing.T) {
+		const ready, retry = "{typed-b}:ready", "{typed-b}:retry"
+		t.Cleanup(func() {
+			_, err := commandOnBorrowed(cluster, "DEL", ready, retry)
+			require.NoError(t, err)
+		})
+		_, err := commandOnBorrowed(cluster, "RPUSH", retry, "10", "20")
+		require.NoError(t, err)
+
+		conn, err := cluster.GetCmdWithCtx(t.Context())
+		require.NoError(t, err)
+		defer conn.Close()
+		row, present, err := conn.LMPop("LEFT", ready, retry).Count(2).Exec().MGet[int64]()
+		require.NoError(t, err)
+		require.Equal(t, T2[string, []int64]{V0: retry, V1: []int64{10, 20}}, row)
+		require.Equal(t, []bool{true, true}, present)
+	})
+
 	t.Run("pipeline", func(t *testing.T) {
 		conn := cluster.GetCmd()
 		t.Cleanup(conn.Close)

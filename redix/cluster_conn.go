@@ -105,10 +105,20 @@ func (c *clusterConn) unbound() bool {
 func cmdSlot(cmd string, args []any) int {
 	switch strings.ToUpper(cmd) {
 	case "EVAL", "EVALSHA", "EVAL_RO", "EVALSHA_RO":
-		if len(args) < 3 || !scriptHasKeys(args[1]) {
+		if len(args) < 3 || !hasKeyCount(args[1]) {
 			return -1
 		}
 		args = args[2:]
+	case "LMPOP":
+		if len(args) < 3 || !hasKeyCount(args[0]) {
+			return -1
+		}
+		args = args[1:]
+	case "BITOP":
+		if len(args) < 3 {
+			return -1
+		}
+		args = args[1:]
 	case "XGROUP":
 		if len(args) < 2 {
 			break
@@ -139,7 +149,7 @@ func cmdSlot(cmd string, args []any) int {
 	}
 }
 
-func scriptHasKeys(count any) bool {
+func hasKeyCount(count any) bool {
 	switch value := count.(type) {
 	case int:
 		return value > 0

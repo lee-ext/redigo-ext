@@ -30,6 +30,21 @@ func TestStreamInfoCommandSlot(t *testing.T) {
 	require.Equal(t, -1, cmdSlot("XINFO", []any{"HELP"}))
 }
 
+func TestListCommandSlot(t *testing.T) {
+	const key = "{orders}:ready"
+	require.Equal(t, Slot(key), cmdSlot("LMPOP", []any{2, key, "{orders}:retry", "LEFT", "COUNT", 2}))
+	require.Equal(t, Slot(key), cmdSlot("lmpop", []any{"1", []byte(key), "RIGHT"}))
+	require.Equal(t, -1, cmdSlot("LMPOP", []any{0, "LEFT"}))
+	require.Equal(t, -1, cmdSlot("LMPOP", []any{1}))
+}
+
+func TestBitmapCommandSlot(t *testing.T) {
+	const key = "{metrics}:out"
+	require.Equal(t, Slot(key), cmdSlot("BITOP", []any{"AND", key, "{metrics}:source"}))
+	require.Equal(t, Slot(key), cmdSlot("bitop", []any{"NOT", []byte(key), "{metrics}:source"}))
+	require.Equal(t, -1, cmdSlot("BITOP", []any{"AND", key}))
+}
+
 func TestClusterGetCmdWithCtxCancelsNodeDial(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

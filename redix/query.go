@@ -3,10 +3,12 @@ package redix
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 )
 
 // QueryConn adds typed queries and pipelines to a single connection.
+// Use PubSubConn for subscription and unsubscription commands.
 type QueryConn struct {
 	c connWithContext
 }
@@ -26,11 +28,25 @@ func (q QueryConn) Err() error {
 	return q.c.Err()
 }
 
+var errPubSubCommand = errors.New("redix: use PubSubConn for subscription commands")
+
+func (q QueryConn) checkCommand(command string) error {
+	if q.c == nil {
+		return errNoConn
+	}
+	// One subscription command can produce multiple replies and misalign the pipeline.
+	switch strings.ToUpper(command) {
+	case "SUBSCRIBE", "PSUBSCRIBE", "SSUBSCRIBE", "UNSUBSCRIBE", "PUNSUBSCRIBE", "SUNSUBSCRIBE":
+		return errPubSubCommand
+	}
+	return nil
+}
+
 // Cmd executes the command and returns its reply for typed queries.
 // A cluster connection follows redirects while establishing its initial binding.
 func (q QueryConn) Cmd(command string, args ...any) Result {
-	if q.c == nil {
-		return Result{err: errNoConn}
+	if err := q.checkCommand(command); err != nil {
+		return Result{err: err}
 	}
 	if c, ok := q.c.(*clusterConn); ok && c.unbound() {
 		retry := retryConn{c: c, maxAttempts: 4, tryAgainDelay: 25 * time.Millisecond}
@@ -41,8 +57,8 @@ func (q QueryConn) Cmd(command string, args ...any) Result {
 
 // CmdWithCtx executes the command with cancellation.
 func (q QueryConn) CmdWithCtx(ctx context.Context, command string, args ...any) Result {
-	if q.c == nil {
-		return Result{err: errNoConn}
+	if err := q.checkCommand(command); err != nil {
+		return Result{err: err}
 	}
 	if err := ctx.Err(); err != nil {
 		return Result{err: err}
@@ -70,8 +86,8 @@ func (q QueryConn) ReadOnly() error {
 
 // Send writes a command to the connection's output buffer.
 func (q QueryConn) Send(command string, args ...any) error {
-	if q.c == nil {
-		return errNoConn
+	if err := q.checkCommand(command); err != nil {
+		return err
 	}
 	return q.c.Send(command, args...)
 }

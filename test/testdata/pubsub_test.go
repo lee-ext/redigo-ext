@@ -1,12 +1,45 @@
 package redix
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestQueryConnRejectsSubscriptionCommands(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		protocol Protocol
+		hello    string
+	}{
+		{name: "RESP2", protocol: RESP2},
+		{name: "RESP3", protocol: RESP3, hello: "%1\r\n+proto\r\n:3\r\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var written bytes.Buffer
+			query, err := Dial("tcp", "", DialProtocol(tt.protocol), dialTestConn(tt.hello+"$2\r\nok\r\n", &written))
+			require.NoError(t, err)
+			t.Cleanup(query.Close)
+			written.Reset()
+
+			for _, command := range []string{"SUBSCRIBE", "psubscribe", "SSubscribe", "unsubscribe", "PUnsubscribe", "SUNSUBSCRIBE"} {
+				require.ErrorIs(t, query.Cmd(command, "a", "b").Err(), errPubSubCommand, command)
+				require.ErrorIs(t, query.CmdWithCtx(t.Context(), command, "a", "b").Err(), errPubSubCommand, command)
+				require.ErrorIs(t, query.Send(command, "a", "b"), errPubSubCommand, command)
+			}
+			require.NoError(t, query.Flush())
+			require.Empty(t, written.String())
+			value, present, err := query.Cmd("GET", "key").Get[string]()
+			require.NoError(t, err)
+			require.True(t, present)
+			require.Equal(t, "ok", value)
+			require.Equal(t, "*2\r\n$3\r\nGET\r\n$3\r\nkey\r\n", written.String())
+		})
+	}
+}
 
 func TestPubSubReceiveEvents(t *testing.T) {
 	const events = "*3\r\n+subscribe\r\n+orders\r\n:1\r\n" +

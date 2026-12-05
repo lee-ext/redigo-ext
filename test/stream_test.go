@@ -2,9 +2,7 @@ package test
 
 import (
 	"context"
-	"crypto/rand"
 	"testing"
-	"time"
 
 	"github.com/lee-ext/redigo-ext/redix"
 	"github.com/stretchr/testify/require"
@@ -12,7 +10,7 @@ import (
 
 func TestStream(t *testing.T) {
 	pool := integrationPool(t, redix.RESP3)
-	key := "redigo:test:stream:" + rand.Text()
+	key := integrationKey("stream")
 	t.Cleanup(func() {
 		conn := pool.GetQuery()
 		defer conn.Close()
@@ -40,7 +38,7 @@ func TestStream(t *testing.T) {
 	require.True(t, present)
 	require.Equal(t, []byte{0, 255}, payload)
 
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), integrationTimeout)
 	defer cancel()
 	batches, err := stream.ReadWithCtx(ctx, 1, 0, redix.StreamCursor{Key: key, ID: "0"})
 	require.NoError(t, err)

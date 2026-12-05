@@ -1,3 +1,5 @@
+//go:build redix_whitebox
+
 package redix
 
 import (

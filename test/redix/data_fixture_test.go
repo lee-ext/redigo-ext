@@ -1,3 +1,5 @@
+//go:build redix_whitebox
+
 package redix
 
 import (
@@ -85,7 +87,6 @@ func valuesReply(reply any) ([]any, error) {
 }
 
 func int64Reply(reply any) (int64, error)     { return testData(reply).ToInt64() }
-func int32Reply(reply any) (int32, error)     { return testData(reply).ToInt32() }
 func float64Reply(reply any) (float64, error) { return testData(reply).ToFloat64() }
 func stringReply(reply any) (string, error)   { return testData(reply).ToString() }
 func bytesReply(reply any) ([]byte, error)    { return testData(reply).ToBytes() }

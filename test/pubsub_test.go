@@ -2,10 +2,8 @@ package test
 
 import (
 	"context"
-	"crypto/rand"
 	"strconv"
 	"testing"
-	"time"
 
 	"github.com/lee-ext/redigo-ext/redix"
 	"github.com/stretchr/testify/require"
@@ -13,7 +11,7 @@ import (
 
 func TestPubSub(t *testing.T) {
 	pool := integrationPool(t, redix.RESP3)
-	prefix := "redigo:test:pubsub:" + rand.Text() + ":"
+	prefix := integrationKey("pubsub") + ":"
 	channel, pattern := prefix+"direct", prefix+"events:*"
 	patternChannel := prefix + "events:order"
 
@@ -21,7 +19,7 @@ func TestPubSub(t *testing.T) {
 	defer sub.Close()
 	publisher := pool.GetQuery()
 	defer publisher.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), integrationTimeout)
 	defer cancel()
 	receive := func(want redix.PubSubEvent) {
 		t.Helper()

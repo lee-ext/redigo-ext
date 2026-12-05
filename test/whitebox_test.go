@@ -10,33 +10,30 @@ import (
 	"testing"
 )
 
-//go:embed testdata/*_test.go
+//go:embed redix/*_test.go
 var whiteboxSources embed.FS
 
 var whiteboxFlags []string
 var whiteboxBench = flag.String("whitebox.bench", "", "run matching white-box benchmarks")
 
-// The overlay puts the centrally stored tests in their production packages
-// for compilation so they can exercise private implementation details.
+// Compile the white-box tests alongside the production package to access its private code.
 func TestWhitebox(t *testing.T) {
 	testDir, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
 	}
 	root := filepath.Dir(testDir)
-	const sources = "testdata"
-	entries, err := whiteboxSources.ReadDir(sources)
+	const pkg = "redix"
+	entries, err := whiteboxSources.ReadDir(pkg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	files := make(map[string]string, len(entries))
 	for _, entry := range entries {
 		name := entry.Name()
-		files[filepath.Join(root, "redix", name)] = filepath.Join(testDir, sources, name)
+		files[filepath.Join(root, pkg, name)] = filepath.Join(testDir, pkg, name)
 	}
-	overlay, err := json.Marshal(struct {
-		Replace map[string]string
-	}{Replace: files})
+	overlay, err := json.Marshal(map[string]map[string]string{"Replace": files})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,14 +42,14 @@ func TestWhitebox(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	args := append([]string{"test", "-overlay", filename, "-count=1"}, whiteboxFlags...)
+	args := append([]string{"test", "-overlay", filename, "-tags=redix_whitebox", "-count=1"}, whiteboxFlags...)
 	if *whiteboxBench != "" {
 		args = append(args, "-run=^$", "-bench="+*whiteboxBench)
 	}
 	if testing.Verbose() {
 		args = append(args, "-v")
 	}
-	args = append(args, "./redix")
+	args = append(args, "./"+pkg)
 	cmd := exec.CommandContext(t.Context(), "go", args...)
 	cmd.Dir = root
 	output, err := cmd.CombinedOutput()

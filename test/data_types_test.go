@@ -1,7 +1,6 @@
 package test
 
 import (
-	"crypto/rand"
 	"strconv"
 	"testing"
 
@@ -41,7 +40,7 @@ func testDataTypes(t *testing.T, protocol redix.Protocol) {
 	conn := pool.GetQuery()
 	t.Cleanup(conn.Close)
 
-	prefix := "redigo:test:" + rand.Text() + ":"
+	prefix := integrationKey("types") + ":"
 	keys := make([]any, 0, 7)
 	t.Cleanup(func() {
 		if len(keys) == 0 {

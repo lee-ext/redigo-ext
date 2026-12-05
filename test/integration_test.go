@@ -1,6 +1,7 @@
 package test
 
 import (
+	"crypto/rand"
 	"os"
 	"testing"
 	"time"
@@ -8,6 +9,12 @@ import (
 	"github.com/lee-ext/redigo-ext/redix"
 	"github.com/stretchr/testify/require"
 )
+
+const integrationTimeout = 3 * time.Second
+
+func integrationKey(scope string) string {
+	return "redix:test:" + scope + ":" + rand.Text()
+}
 
 func integrationPool(t *testing.T, protocol redix.Protocol) *redix.Pool {
 	t.Helper()
@@ -22,9 +29,9 @@ func integrationPool(t *testing.T, protocol redix.Protocol) *redix.Pool {
 	pool, err := redix.DialPool("tcp", "127.0.0.1:6379",
 		redix.DialUsername(username),
 		redix.DialPassword(password),
-		redix.DialConnectTimeout(3*time.Second),
-		redix.DialReadTimeout(3*time.Second),
-		redix.DialWriteTimeout(3*time.Second),
+		redix.DialConnectTimeout(integrationTimeout),
+		redix.DialReadTimeout(integrationTimeout),
+		redix.DialWriteTimeout(integrationTimeout),
 		redix.DialProtocol(protocol),
 	)
 	require.NoError(t, err)

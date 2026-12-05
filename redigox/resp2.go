@@ -52,12 +52,7 @@ func readRESPFrame(reader *bufio.Reader, raw []byte, resp3 bool, depth int) ([]b
 
 	kind, payload := DataKind(line[0]), line[1:]
 	switch kind {
-	case KindSimpleStr, KindSimpleErr:
-		return raw, nil
-	case KindInt64:
-		if _, err := parseRESPInteger(payload); err != nil {
-			return nil, err
-		}
+	case KindSimpleStr, KindSimpleErr, KindInt64:
 		return raw, nil
 	case KindBulkStr, KindArray:
 		switch stringView(payload) {
@@ -149,14 +144,6 @@ func parseRESPLength(payload []byte) (int, error) {
 		return 0, protocolError("invalid length")
 	}
 	return int(length), nil
-}
-
-func parseRESPInteger(payload []byte) (int64, error) {
-	value, err := strconv.ParseInt(string(payload), 10, 64)
-	if err != nil {
-		return 0, protocolError("invalid integer")
-	}
-	return value, nil
 }
 
 func appendRESPBlob(reader *bufio.Reader, raw []byte, length int) ([]byte, error) {

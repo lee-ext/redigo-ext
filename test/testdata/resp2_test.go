@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"net"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -37,7 +38,7 @@ func TestDialProtocol(t *testing.T) {
 }
 
 func TestRESP2Bounds(t *testing.T) {
-	reader := bufio.NewReader(strings.NewReader(":-9223372036854775808\r\n:9223372036854775807\r\n"))
+	reader := bufio.NewReader(strings.NewReader(":-9223372036854775808\r\n:9223372036854775807\r\n:9223372036854775808\r\n:abc\r\n"))
 	for _, want := range []int64{math.MinInt64, math.MaxInt64} {
 		value, err := readRESP2(reader)
 		require.NoError(t, err)
@@ -45,8 +46,13 @@ func TestRESP2Bounds(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, want, number)
 	}
+	for _, wantErr := range []error{strconv.ErrRange, strconv.ErrSyntax} {
+		result := receivedResult(readRESP2(reader))
+		require.NoError(t, result.Err())
+		_, _, err := result.Get[int64]()
+		require.ErrorIs(t, err, wantErr)
+	}
 	for _, wire := range []string{
-		":9223372036854775808\r\n",
 		"$999999999999999999999\r\n",
 		"$1000000000\r\nx",
 		"*1000000000\r\n:1\r\n",

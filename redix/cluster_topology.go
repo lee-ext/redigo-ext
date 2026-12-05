@@ -145,7 +145,7 @@ type slotMapping struct {
 }
 
 func (c *Cluster) getClusterSlots(addr string) ([]slotMapping, error) {
-	conn, err := c.getConnForAddr(addr, false)
+	conn, err := c.getConnForAddr(baseCtx(), addr, false)
 	if err != nil {
 		return nil, err
 	}

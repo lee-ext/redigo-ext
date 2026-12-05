@@ -205,13 +205,13 @@ func DefaultServerAddr() (string, error) {
 
 // DialDefaultServer starts the test server if not already started and dials a
 // connection to the server.
-func DialDefaultServer(options ...DialOption) (connWithContext, error) {
+func DialDefaultServer(options ...DialOption) (connWithCtx, error) {
 	return DialDefaultServerContext(baseCtx(), options...)
 }
 
 // DialDefaultServerContext starts the test server if not already started and
 // dials a connection to the server with the given context.
-func DialDefaultServerContext(ctx context.Context, options ...DialOption) (connWithContext, error) {
+func DialDefaultServerContext(ctx context.Context, options ...DialOption) (connWithCtx, error) {
 	addr, err := DefaultServerAddr()
 	if err != nil {
 		return nil, err
@@ -248,32 +248,24 @@ func TestMain(m *testing.M) {
 	}())
 }
 
-func dial(network, address string, options ...DialOption) (connWithContext, error) {
+func dial(network, address string, options ...DialOption) (connWithCtx, error) {
 	return dialContext(baseCtx(), network, address, options...)
 }
 
-func dialURL(address string, options ...DialOption) (connWithContext, error) {
+func dialURL(address string, options ...DialOption) (connWithCtx, error) {
 	return dialURLContext(baseCtx(), address, options...)
 }
 
-func dialTimeout(network, address string, connectTimeout, readTimeout, writeTimeout time.Duration) (connWithContext, error) {
+func dialTimeout(network, address string, connectTimeout, readTimeout, writeTimeout time.Duration) (connWithCtx, error) {
 	return dial(network, address, DialConnectTimeout(connectTimeout), DialReadTimeout(readTimeout), DialWriteTimeout(writeTimeout))
 }
 
-func wrapQueryConn(c connWithContext) QueryConn {
-	return QueryConn{c: c}
-}
-
-func wrapStreamConn(c connWithContext) StreamConn {
-	return StreamConn{c: c}
-}
-
-func newPool(dial func() (connWithContext, error), maxIdle int) *Pool {
+func newPool(dial func() (connWithCtx, error), maxIdle int) *Pool {
 	return &Pool{dialFn: dial, MaxIdle: maxIdle}
 }
 
-func commandOnBorrowed(client interface{ GetQuery() QueryConn }, command string, args ...any) (any, error) {
-	q := client.GetQuery()
+func commandOnBorrowed(client interface{ GetCmd() CmdConn }, command string, args ...any) (any, error) {
+	q := client.GetCmd()
 	defer q.Close()
 	result := q.Cmd(command, args...)
 	return decodedTestReply(result.data, result.Err())
@@ -289,7 +281,7 @@ func (c retryTestConn) Do(command string, args ...any) (Value, error) {
 	return c.retry.do(command, args...)
 }
 
-func newRetryConn(c connWithContext, attempts int, delay time.Duration) (connWithContext, error) {
+func newRetryConn(c connWithCtx, attempts int, delay time.Duration) (connWithCtx, error) {
 	cluster, ok := c.(*clusterConn)
 	if !ok {
 		return nil, errNotClusterConn

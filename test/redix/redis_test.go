@@ -41,7 +41,7 @@ func (cc contextDeadTestConn) Err() error                { return nil }
 func (cc contextDeadTestConn) Close() error              { return nil }
 func (cc contextDeadTestConn) Flush() error              { return nil }
 
-func testcontext(t *testing.T, c connWithContext) {
+func testcontext(t *testing.T, c connWithCtx) {
 	r, e := c.Do("PING")
 	if testReplyValue(r) != int64(-1) || e != nil {
 		t.Errorf("Do() = %v, %v, want %v, %v", r, e, -1, nil)
@@ -67,6 +67,6 @@ func TestConnContext(t *testing.T) {
 }
 
 func TestPoolConnContext(t *testing.T) {
-	p := Pool{dialFn: func() (connWithContext, error) { return contextDeadTestConn(0), nil }}
-	testcontext(t, p.GetQuery().c)
+	p := Pool{dialFn: func() (connWithCtx, error) { return contextDeadTestConn(0), nil }}
+	testcontext(t, p.GetCmd().conn)
 }

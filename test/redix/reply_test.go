@@ -71,7 +71,7 @@ func TestReply(t *testing.T) {
 }
 
 // dial wraps DialDefaultServer() with a more suitable function name for examples.
-func dialExample() (connWithContext, error) {
+func dialExample() (connWithCtx, error) {
 	return DialDefaultServer()
 }
 
@@ -143,7 +143,7 @@ func Example_replyInt64() {
 	// 2
 }
 
-func ExampleResult_MGet() {
+func ExampleBaseRes_MGet() {
 	c, err := dialExample()
 	if err != nil {
 		fmt.Println(err)
@@ -156,7 +156,7 @@ func ExampleResult_MGet() {
 		fmt.Println(err)
 		return
 	}
-	ints, _, err := wrapQueryConn(c).Cmd("SMEMBERS", "set_with_integers").MGet[int64]()
+	ints, _, err := (CmdConn{conn: c, ctx: baseCtx()}).Cmd("SMEMBERS", "set_with_integers").MGet[int64]()
 	if err != nil {
 		fmt.Println(err)
 		return

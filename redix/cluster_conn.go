@@ -10,11 +10,12 @@ import (
 	"sync"
 )
 
-var _ connWithContext = (*clusterConn)(nil)
+var _ connWithCtx = (*clusterConn)(nil)
 
 // clusterConn pins commands to one cluster node.
 type clusterConn struct {
 	cluster   *Cluster
+	ctx       context.Context
 	forceDial bool
 
 	// mu protects the connection state shared by the reader and writer.
@@ -22,7 +23,7 @@ type clusterConn struct {
 	readOnly  bool
 	boundAddr string
 	err       error
-	rc        connWithContext
+	rc        connWithCtx
 }
 
 type redirError struct {
@@ -77,13 +78,17 @@ func parseRedir(err error) *redirError {
 
 // bind selects a node for an unbound connection. A slot of -1 picks any node.
 // The bool reports whether this call established the binding.
-func (c *clusterConn) bind(slot int) (connWithContext, bool, error) {
+func (c *clusterConn) bind(slot int) (connWithCtx, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.err != nil || c.rc != nil {
 		return c.rc, false, c.err
 	}
-	conn, addr, err := c.cluster.getConn(slot, c.forceDial, c.readOnly)
+	ctx := c.ctx
+	if ctx == nil {
+		ctx = baseCtx()
+	}
+	conn, addr, err := c.cluster.getConn(ctx, slot, c.forceDial, c.readOnly)
 	if err != nil {
 		return nil, false, err
 	}
@@ -210,7 +215,7 @@ func (c *clusterConn) doContext(ctx context.Context, slot int, cmd string, args 
 	return reply, err
 }
 
-func (c *clusterConn) bindCommand(slot int, cmd string, args []any) (connWithContext, error) {
+func (c *clusterConn) bindCommand(slot int, cmd string, args []any) (connWithCtx, error) {
 	// An empty command drains pending replies on an existing binding.
 	if cmd == "" && len(args) == 0 {
 		c.mu.Lock()

@@ -211,7 +211,7 @@ func DialUseTLS(useTLS bool) DialOption {
 
 // Dial connects to the Redis server at the given network and
 // address using the specified options.
-func Dial(network, address string, options ...DialOption) (QueryConn, error) {
+func Dial(network, address string, options ...DialOption) (CmdConn, error) {
 	return DialContext(baseCtx(), network, address, options...)
 }
 
@@ -221,14 +221,13 @@ func (tlsHandshakeTimeoutError) Timeout() bool   { return true }
 func (tlsHandshakeTimeoutError) Temporary() bool { return true }
 func (tlsHandshakeTimeoutError) Error() string   { return "TLS handshake timeout" }
 
-// DialContext connects to the Redis server at the given network and
-// address using the specified options and context.
-func DialContext(ctx context.Context, network, address string, options ...DialOption) (QueryConn, error) {
+// DialContext uses ctx for dialing and for subsequent commands and receives.
+func DialContext(ctx context.Context, network, address string, options ...DialOption) (CmdConn, error) {
 	c, err := dialContext(ctx, network, address, options...)
-	return QueryConn{c: c}, err
+	return CmdConn{conn: c, ctx: ctx}, err
 }
 
-func dialContext(ctx context.Context, network, address string, options ...DialOption) (connWithContext, error) {
+func dialContext(ctx context.Context, network, address string, options ...DialOption) (connWithCtx, error) {
 	do := dialOptions{
 		protocol: RESP2,
 		dialer: &net.Dialer{
@@ -354,19 +353,20 @@ func (c *conn) hello(ctx context.Context, username, password, clientName string)
 var pathDBRegexp = regexp.MustCompile(`/(\d*)\z`)
 
 // DialURL wraps DialURLContext using context.Background.
-func DialURL(rawurl string, options ...DialOption) (QueryConn, error) {
+func DialURL(rawurl string, options ...DialOption) (CmdConn, error) {
 	return DialURLContext(baseCtx(), rawurl, options...)
 }
 
 // DialURLContext connects to a Redis server at the given URL using the Redis
-// URI scheme. URLs should follow the draft IANA specification for the
+// URI scheme. It uses ctx for dialing and for subsequent commands and receives.
+// URLs should follow the draft IANA specification for the
 // scheme (https://www.iana.org/assignments/uri-schemes/prov/redis).
-func DialURLContext(ctx context.Context, rawurl string, options ...DialOption) (QueryConn, error) {
+func DialURLContext(ctx context.Context, rawurl string, options ...DialOption) (CmdConn, error) {
 	c, err := dialURLContext(ctx, rawurl, options...)
-	return QueryConn{c: c}, err
+	return CmdConn{conn: c, ctx: ctx}, err
 }
 
-func dialURLContext(ctx context.Context, rawurl string, options ...DialOption) (connWithContext, error) {
+func dialURLContext(ctx context.Context, rawurl string, options ...DialOption) (connWithCtx, error) {
 	u, err := url.Parse(rawurl)
 	if err != nil {
 		return nil, err

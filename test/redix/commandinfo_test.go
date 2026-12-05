@@ -6,7 +6,7 @@ import "testing"
 
 func TestLookupCommandInfo(t *testing.T) {
 	for _, n := range []string{"watch", "WATCH", "wAtch"} {
-		if lookupCommandInfo(n) == (commandInfo{}) {
+		if lookupCommandInfo(n) == (cmdInfo{}) {
 			t.Errorf("LookupCommandInfo(%q) = CommandInfo{}, expected non-zero value", n)
 		}
 	}

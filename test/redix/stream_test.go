@@ -71,10 +71,10 @@ func TestRESP3StreamReply(t *testing.T) {
 		_, err := connection.Do("DEL", key)
 		require.NoError(t, err)
 	})
-	stream := wrapStreamConn(connection)
+	stream := StreamConn{conn: connection, ctx: t.Context()}
 	_, err = stream.Add(key, "1-0", "field", "value")
 	require.NoError(t, err)
-	batches, err := stream.ReadWithCtx(t.Context(), 0, 0, StreamCursor{Key: key, ID: "0"})
+	batches, err := stream.Read(0, 0, StreamCursor{Key: key, ID: "0"})
 	require.NoError(t, err)
 	require.Equal(t, []StreamBatch{{Name: key, Messages: []StreamMsg{{
 		ID:     "1-0",
@@ -91,7 +91,7 @@ func TestStreamManagement(t *testing.T) {
 			raw, err := DialDefaultServer(DialProtocol(protocol.version), DialReadTimeout(3*time.Second))
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, raw.Close()) })
-			stream := wrapStreamConn(raw)
+			stream := StreamConn{conn: raw, ctx: baseCtx()}
 			const key, group = "test:stream:management", "workers"
 			t.Cleanup(func() {
 				_, err := raw.Do("DEL", key)
@@ -180,13 +180,15 @@ func TestStreamManagement(t *testing.T) {
 func TestStreamConn(t *testing.T) {
 	admin, err := DialDefaultServer()
 	require.NoError(t, err)
-	t.Cleanup(wrapQueryConn(admin).Close)
+	t.Cleanup((CmdConn{conn: admin, ctx: baseCtx()}).Close)
 
 	addr, err := DefaultServerAddr()
 	require.NoError(t, err)
 	raw, err := dial("tcp", addr)
 	require.NoError(t, err)
-	stream := wrapStreamConn(raw)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	stream := StreamConn{conn: raw, ctx: ctx}
 	defer stream.Close()
 	const key = "stream-api-test"
 	t.Cleanup(func() {
@@ -207,18 +209,11 @@ func TestStreamConn(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, want, messages)
 
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-	defer cancel()
-	canceled, cancelRead := context.WithCancel(ctx)
-	cancelRead()
-	_, err = stream.ReadWithCtx(canceled, 0, 0, StreamCursor{Key: key, ID: "0"})
-	require.ErrorIs(t, err, context.Canceled)
-
 	batches, err := stream.Read(0, 0, StreamCursor{Key: key, ID: "0"})
 	require.NoError(t, err)
 	require.Equal(t, []StreamBatch{{Name: key, Messages: want}}, batches)
 
-	batches, err = stream.ReadWithCtx(ctx, 0, 20*time.Millisecond,
+	batches, err = stream.Read(0, 20*time.Millisecond,
 		StreamCursor{Key: key, ID: id})
 	require.NoError(t, err)
 	require.Nil(t, batches)
@@ -230,8 +225,12 @@ func TestStreamConn(t *testing.T) {
 	require.NoError(t, err)
 	_, err = admin.Do("XDEL", key, id)
 	require.NoError(t, err)
-	batches, err = stream.ReadGroupWithCtx(ctx, "workers", "worker-1", 0, 0,
+	batches, err = stream.ReadGroup("workers", "worker-1", 0, 0,
 		StreamCursor{Key: key, ID: "0"})
 	require.NoError(t, err)
 	require.Equal(t, []StreamBatch{{Name: key, Messages: []StreamMsg{{ID: id}}}}, batches)
+
+	cancel()
+	_, err = stream.Read(0, 0, StreamCursor{Key: key, ID: "0"})
+	require.ErrorIs(t, err, context.Canceled)
 }

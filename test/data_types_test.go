@@ -24,7 +24,7 @@ func testDataTypes(t *testing.T, protocol redix.Protocol) {
 		for i := range 8 {
 			t.Run(strconv.Itoa(i), func(t *testing.T) {
 				t.Parallel()
-				conn := pool.GetQuery()
+				conn := pool.GetCmd()
 				t.Cleanup(conn.Close)
 				value, present, err := conn.Cmd("ECHO", i).Get[int64]()
 				require.NoError(t, err)
@@ -37,7 +37,7 @@ func testDataTypes(t *testing.T, protocol redix.Protocol) {
 	require.Positive(t, stats.IdleCount)
 	require.Equal(t, stats.IdleCount, stats.ActiveCount)
 
-	conn := pool.GetQuery()
+	conn := pool.GetCmd()
 	t.Cleanup(conn.Close)
 
 	prefix := integrationKey("types") + ":"
@@ -60,12 +60,25 @@ func testDataTypes(t *testing.T, protocol redix.Protocol) {
 
 	t.Run("string", func(t *testing.T) {
 		key := keyFor("string")
-		status, present, err := conn.Cmd("SET", key, "hello").Get[string]()
+		conn, err := pool.GetCmdWithCtx(t.Context())
+		require.NoError(t, err)
+		defer conn.Close()
+		status, present, err := conn.Set(key, "hello").NX().PX(10_000).Exec().Get[string]()
 		require.NoError(t, err)
 		require.True(t, present)
 		require.Equal(t, "OK", status)
 
-		value, present, err := conn.Cmd("GET", key).Get[string]()
+		status, present, err = conn.Set(key, "skip").NX().Exec().Get[string]()
+		require.NoError(t, err)
+		require.False(t, present)
+		require.Empty(t, status)
+
+		values, found, err := conn.MGet(key, prefix+"missing").Exec().MGet[string]()
+		require.NoError(t, err)
+		require.Equal(t, []string{"hello", ""}, values)
+		require.Equal(t, []bool{true, false}, found)
+
+		value, present, err := conn.Get(key).Exec().Get[string]()
 		require.NoError(t, err)
 		require.True(t, present)
 		require.Equal(t, "hello", value)
@@ -82,27 +95,27 @@ func testDataTypes(t *testing.T, protocol redix.Protocol) {
 
 	t.Run("hash", func(t *testing.T) {
 		key := keyFor("hash")
-		require.NoError(t, conn.Cmd("HSET", key, "name", "Ada", "role", "admin").Err())
+		added, present, err := conn.HSet(key, "name", "Ada", "role", "admin").Exec().Get[int64]()
+		require.NoError(t, err)
+		require.True(t, present)
+		require.EqualValues(t, 2, added)
 
-		reply := conn.Cmd("HGETALL", key)
-		getFields := reply.GetMapFlat[string, string]
-		if protocol == redix.RESP3 {
-			getFields = reply.GetMap[string, string]
-		}
-		fields, err := getFields()
+		reply := conn.HGetAll(key).Exec()
+		fields, err := reply.GetMap[string, string]()
 		require.NoError(t, err)
 		require.Equal(t, map[string]string{"name": "Ada", "role": "admin"}, fields)
+		pairs, err := reply.MGetT2[string, string]()
+		require.NoError(t, err)
+		require.ElementsMatch(t, []redix.T2[redix.T2[string, string], [2]bool]{
+			{V0: redix.T2[string, string]{V0: "name", V1: "Ada"}, V1: [2]bool{true, true}},
+			{V0: redix.T2[string, string]{V0: "role", V1: "admin"}, V1: [2]bool{true, true}},
+		}, pairs)
 
 		numericKey := keyFor("hash:int64")
 		err = conn.Cmd("HSET", numericKey, "balance", int64(-42), "visits", int64(0)).Err()
 		require.NoError(t, err)
 
-		reply = conn.Cmd("HGETALL", numericKey)
-		getNumbers := reply.GetMapFlat[string, int64]
-		if protocol == redix.RESP3 {
-			getNumbers = reply.GetMap[string, int64]
-		}
-		numbers, err := getNumbers()
+		numbers, err := conn.HGetAll(numericKey).Exec().GetMap[string, int64]()
 		require.NoError(t, err)
 		require.Equal(t, map[string]int64{"balance": -42, "visits": 0}, numbers)
 	})
@@ -131,17 +144,21 @@ func testDataTypes(t *testing.T, protocol redix.Protocol) {
 		require.Equal(t, []string{"20", "10"}, members)
 		require.Equal(t, []bool{true, true}, present)
 
-		reply := conn.Cmd("ZRANGE", key, 0, -1, "WITHSCORES")
-		getScores := reply.MGetT2Flat[int64, float64]
-		if protocol == redix.RESP3 {
-			getScores = reply.MGetT2[int64, float64]
-		}
-		scores, err := getScores()
+		reply := conn.ZRange(key, 0, -1).WithScores().Exec()
+		byMember, err := reply.GetMap[string, float64]()
+		require.NoError(t, err)
+		require.Equal(t, map[string]float64{"20": 1.25, "10": 2.5}, byMember)
+
+		scores, err := reply.MGetT2[int64, float64]()
 		require.NoError(t, err)
 		require.Equal(t, []redix.T2[redix.T2[int64, float64], [2]bool]{
 			{V0: redix.T2[int64, float64]{V0: 20, V1: 1.25}, V1: [2]bool{true, true}},
 			{V0: redix.T2[int64, float64]{V0: 10, V1: 2.5}, V1: [2]bool{true, true}},
 		}, scores)
+
+		popped, err := conn.ZPopMin(key).Exec().GetMap[string, float64]()
+		require.NoError(t, err)
+		require.Equal(t, map[string]float64{"20": 1.25}, popped)
 	})
 
 	t.Run("list", func(t *testing.T) {
@@ -168,7 +185,7 @@ func testDataTypes(t *testing.T, protocol redix.Protocol) {
 			cataniaLng, cataniaLat, "Catania",
 		).Err())
 
-		positions, present, err := conn.Cmd("GEOPOS", key, "Palermo", "missing").MGet[redix.GeoPos]()
+		positions, present, err := conn.GeoPos(key, "Palermo", "missing").Exec().MGet[redix.GeoPos]()
 		require.NoError(t, err)
 		require.Len(t, positions, 2)
 		require.Equal(t, []bool{true, false}, present)
@@ -176,9 +193,14 @@ func testDataTypes(t *testing.T, protocol redix.Protocol) {
 		require.InDelta(t, palermoLat, positions[0].Lat, 0.00001)
 		require.Zero(t, positions[1])
 
-		results, err := conn.Cmd("GEOSEARCH", key, "FROMMEMBER", "Palermo",
-			"BYRADIUS", 200, "km", "ASC", "WITHDIST", "WITHCOORD",
-		).MGetT3[string, float64, redix.GeoPos]()
+		search := conn.GeoSearch(key, "FROMMEMBER", "Palermo", "BYRADIUS", 200, "km", "ASC").WithDist()
+		distances, err := search.Exec().GetMap[string, float64]()
+		require.NoError(t, err)
+		require.Len(t, distances, 2)
+		require.Contains(t, distances, "Palermo")
+		require.InDelta(t, 166.2742, distances["Catania"], 0.01)
+
+		results, err := search.WithCoord().Exec().MGetT3[string, float64, redix.GeoPos]()
 		require.NoError(t, err)
 		require.Len(t, results, 2)
 		want := []struct {

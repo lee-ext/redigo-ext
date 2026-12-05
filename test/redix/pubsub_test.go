@@ -22,14 +22,13 @@ func TestQueryConnRejectsSubscriptionCommands(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var written bytes.Buffer
-			query, err := Dial("tcp", "", DialProtocol(tt.protocol), dialTestConn(tt.hello+"$2\r\nok\r\n", &written))
+			query, err := DialContext(t.Context(), "tcp", "", DialProtocol(tt.protocol), dialTestConn(tt.hello+"$2\r\nok\r\n", &written))
 			require.NoError(t, err)
 			t.Cleanup(query.Close)
 			written.Reset()
 
 			for _, command := range []string{"SUBSCRIBE", "psubscribe", "SSubscribe", "unsubscribe", "PUnsubscribe", "SUNSUBSCRIBE"} {
 				require.ErrorIs(t, query.Cmd(command, "a", "b").Err(), errPubSubCommand, command)
-				require.ErrorIs(t, query.CmdWithCtx(t.Context(), command, "a", "b").Err(), errPubSubCommand, command)
 				require.ErrorIs(t, query.Send(command, "a", "b"), errPubSubCommand, command)
 			}
 			require.NoError(t, query.Flush())
@@ -50,19 +49,16 @@ func TestPubSubReceiveEvents(t *testing.T) {
 		"*4\r\n+pmessage\r\n$0\r\n\r\n$0\r\n\r\n$2\r\n43\r\n"
 	conn, err := dial("tcp", "", dialTestConn(events, io.Discard))
 	require.NoError(t, err)
-	sub := PubSubConn{c: conn}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	sub := PubSubConn{conn: conn, ctx: ctx}
 	defer sub.Close()
 	event, err := sub.Receive()
 	require.NoError(t, err)
 	require.Equal(t, Subscribe{Action: "subscribe", Channel: "orders", Count: 1}, event)
 	require.Equal(t, "subscribe", event.PubSubKind())
 
-	canceled, cancel := context.WithCancel(t.Context())
-	cancel()
-	_, err = sub.ReceiveWithCtx(canceled)
-	require.ErrorIs(t, err, context.Canceled)
-
-	event, err = sub.ReceiveWithCtx(t.Context())
+	event, err = sub.Receive()
 	require.NoError(t, err)
 	require.Equal(t, PubSubPong{Data: "ready"}, event)
 	require.Equal(t, "pong", event.PubSubKind())
@@ -72,7 +68,7 @@ func TestPubSubReceiveEvents(t *testing.T) {
 	require.Equal(t, PubSubMsg{Channel: "orders", Data: []byte("42")}, event)
 	require.Equal(t, "message", event.PubSubKind())
 
-	event, err = sub.ReceiveWithCtx(t.Context())
+	event, err = sub.Receive()
 	require.NoError(t, err)
 	require.Equal(t, PubSubMsg{Data: []byte("43")}, event)
 	require.Equal(t, "message", event.PubSubKind())
@@ -80,4 +76,8 @@ func TestPubSubReceiveEvents(t *testing.T) {
 	number, err := event.(PubSubMsg).Get[int64]()
 	require.NoError(t, err)
 	require.Equal(t, int64(43), number)
+
+	cancel()
+	_, err = sub.Receive()
+	require.ErrorIs(t, err, context.Canceled)
 }

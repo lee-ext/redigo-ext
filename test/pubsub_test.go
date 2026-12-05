@@ -15,15 +15,16 @@ func TestPubSub(t *testing.T) {
 	channel, pattern := prefix+"direct", prefix+"events:*"
 	patternChannel := prefix + "events:order"
 
-	sub := pool.GetPubSub()
-	defer sub.Close()
-	publisher := pool.GetQuery()
-	defer publisher.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), integrationTimeout)
 	defer cancel()
+	sub, err := pool.GetPubSubWithCtx(ctx)
+	require.NoError(t, err)
+	defer sub.Close()
+	publisher := pool.GetCmd()
+	defer publisher.Close()
 	receive := func(want redix.PubSubEvent) {
 		t.Helper()
-		event, err := sub.ReceiveWithCtx(ctx)
+		event, err := sub.Receive()
 		require.NoError(t, err)
 		require.Equal(t, want, event)
 		require.Equal(t, want.PubSubKind(), event.PubSubKind())
@@ -53,7 +54,7 @@ func TestPubSub(t *testing.T) {
 
 	patternPayload := []byte("created")
 	publish(patternChannel, patternPayload, 1)
-	msg, err = sub.ReceiveWithCtx(ctx)
+	msg, err = sub.Receive()
 	require.NoError(t, err)
 	require.Equal(t, redix.PubSubMsg{Channel: patternChannel, Pattern: pattern, Data: patternPayload}, msg)
 	require.Equal(t, "message", msg.PubSubKind())
@@ -76,7 +77,7 @@ func TestPubSub(t *testing.T) {
 	require.NoError(t, sub.Subscribe(channel))
 	receive(redix.Subscribe{Action: "subscribe", Channel: channel, Count: 1})
 	sub.Close()
-	reused := pool.GetQuery()
+	reused := pool.GetCmd()
 	defer reused.Close()
 	pong, present, err := reused.Cmd("PING").Get[string]()
 	require.NoError(t, err)

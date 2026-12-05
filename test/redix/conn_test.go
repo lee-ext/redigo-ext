@@ -60,12 +60,12 @@ func dialTestConn(r string, w io.Writer) DialOption {
 }
 
 func TestResultReplies(t *testing.T) {
-	_, _, err := (Result{}).Get[string]()
+	_, _, err := (BaseRes{}).Get[string]()
 	require.ErrorContains(t, err, "redix: no connection")
 
 	raw, err := dial("tcp", "", dialTestConn("+OK\r\n$-1\r\n-ERR invalid command\r\n", io.Discard))
 	require.NoError(t, err)
-	conn := wrapQueryConn(raw)
+	conn := CmdConn{conn: raw, ctx: baseCtx()}
 	t.Cleanup(conn.Close)
 
 	value, present, err := conn.Cmd("SET", "key", "value").Get[string]()
@@ -84,6 +84,54 @@ func TestResultReplies(t *testing.T) {
 	require.NoError(t, conn.Err())
 	conn.Close()
 	require.Error(t, conn.Err())
+}
+
+func TestPreparedCommandExecution(t *testing.T) {
+	var wire bytes.Buffer
+	conn, err := Dial("tcp", "", dialTestConn("+OK\r\n+old\r\n*2\r\n$5\r\nvalue\r\n$-1\r\n+PONG\r\n", &wire))
+	require.NoError(t, err)
+	t.Cleanup(conn.Close)
+
+	set := conn.Set("key", "value").NX().PX(10000)
+	other := set.XX().EX(20).Get()
+	require.Empty(t, wire.String())
+	ctx, cancel := context.WithCancel(t.Context())
+	canceled, err := DialContext(ctx, "tcp", "", dialTestConn("", &wire))
+	require.NoError(t, err)
+	t.Cleanup(canceled.Close)
+	cancel()
+	_, _, err = canceled.Set("key", "canceled").Exec().Get[string]()
+	require.ErrorIs(t, err, context.Canceled)
+	require.Empty(t, wire.String())
+
+	var result ExecRes = set.Exec()
+	status, present, err := result.Get[string]()
+	require.NoError(t, err)
+	require.True(t, present)
+	require.Equal(t, "OK", status)
+	require.Equal(t, "*6\r\n$3\r\nSET\r\n$3\r\nkey\r\n$5\r\nvalue\r\n$2\r\nNX\r\n$2\r\nPX\r\n$5\r\n10000\r\n", wire.String())
+
+	wire.Reset()
+	old, present, err := other.Exec().Get[string]()
+	require.NoError(t, err)
+	require.True(t, present)
+	require.Equal(t, "old", old)
+	require.Equal(t, "*7\r\n$3\r\nSET\r\n$3\r\nkey\r\n$5\r\nvalue\r\n$2\r\nXX\r\n$3\r\nGET\r\n$2\r\nEX\r\n$2\r\n20\r\n", wire.String())
+
+	keys := []string{"key", "missing"}
+	mget := conn.MGet(keys...)
+	keys[0] = "modified"
+	wire.Reset()
+	values, found, err := mget.Exec().MGet[string]()
+	require.NoError(t, err)
+	require.Equal(t, []string{"value", ""}, values)
+	require.Equal(t, []bool{true, false}, found)
+	require.Equal(t, "*3\r\n$4\r\nMGET\r\n$3\r\nkey\r\n$7\r\nmissing\r\n", wire.String())
+
+	pong, present, err := conn.Ping().Exec().Get[string]()
+	require.NoError(t, err)
+	require.True(t, present)
+	require.Equal(t, "PONG", pong)
 }
 
 type tlsTestConn struct {
@@ -745,7 +793,7 @@ func TestDialURL(t *testing.T) {
 	}
 }
 
-func checkPingPong(t *testing.T, buf *bytes.Buffer, c connWithContext) {
+func checkPingPong(t *testing.T, buf *bytes.Buffer, c connWithCtx) {
 	resp, err := c.Do("PING")
 	if err != nil {
 		t.Fatal("ping error:", err)
@@ -1123,27 +1171,23 @@ func TestReadDeadline(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, receive := range []bool{false, true} {
 				raw := &testConn{Reader: strings.NewReader("+OK\r\n"), Writer: io.Discard}
-				conn, err := Dial("tcp", "", DialReadTimeout(tc.dialTimeout),
+				start := time.Now()
+				ctx := baseCtx()
+				if tc.ctxTimeout != 0 {
+					var cancel context.CancelFunc
+					ctx, cancel = context.WithTimeout(t.Context(), tc.ctxTimeout)
+					defer cancel()
+				}
+				conn, err := DialContext(ctx, "tcp", "", DialReadTimeout(tc.dialTimeout),
 					DialNetDial(func(string, string) (net.Conn, error) { return raw, nil }))
 				require.NoError(t, err)
 				t.Cleanup(conn.Close)
 
-				start := time.Now()
-				var result Result
-				if tc.ctxTimeout == 0 {
-					if receive {
-						result = conn.Receive()
-					} else {
-						result = conn.Cmd("PING")
-					}
+				var result BaseRes
+				if receive {
+					result = conn.Receive()
 				} else {
-					ctx, cancel := context.WithTimeout(t.Context(), tc.ctxTimeout)
-					if receive {
-						result = conn.ReceiveWithCtx(ctx)
-					} else {
-						result = conn.CmdWithCtx(ctx, "PING")
-					}
-					cancel()
+					result = conn.Cmd("PING")
 				}
 				require.NoError(t, result.Err())
 

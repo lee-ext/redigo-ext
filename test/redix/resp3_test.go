@@ -121,10 +121,10 @@ func TestRESP3CommandRepliesAndPushes(t *testing.T) {
 	const hello = "%1\r\n+proto\r\n:3\r\n"
 	const push = ">2\r\n+invalidate\r\n*1\r\n+key\r\n"
 	const attributed = "|1\r\n+source\r\n+server\r\n:42\r\n"
-	query, err := Dial("tcp", "", dialTestConn(hello+push+attributed+push+":7\r\n"+push+":8\r\n", io.Discard), DialProtocol(RESP3))
+	query, err := DialContext(t.Context(), "tcp", "", dialTestConn(hello+push+attributed+push+":7\r\n"+push+":8\r\n", io.Discard), DialProtocol(RESP3))
 	require.NoError(t, err)
 	t.Cleanup(query.Close)
-	number, present, err := query.CmdWithCtx(t.Context(), "INCR", "key").Get[int64]()
+	number, present, err := query.Cmd("INCR", "key").Get[int64]()
 	require.NoError(t, err)
 	require.True(t, present)
 	require.EqualValues(t, 42, number)
@@ -136,7 +136,7 @@ func TestRESP3CommandRepliesAndPushes(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, present)
 	require.Equal(t, KindPush, event.Kind())
-	values, flags, err := receivedResult(query.c.Do("")).MGet[int64]()
+	values, flags, err := receivedResult(query.conn.Do("")).MGet[int64]()
 	require.NoError(t, err)
 	require.Equal(t, []int64{7, 8}, values)
 	require.Equal(t, []bool{true, true}, flags)

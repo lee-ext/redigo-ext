@@ -22,11 +22,12 @@ import (
 // PubSubConn uses a dedicated connection for channel, pattern, and shard subscriptions.
 // It supports one reader and one writer. Close it after they have stopped.
 type PubSubConn struct {
-	c connWithContext
+	conn connWithCtx
+	ctx  context.Context
 }
 
 // Close closes or returns the underlying connection.
-func (p PubSubConn) Close() { closeConn(p.c) }
+func (p PubSubConn) Close() { closeConn(p.conn) }
 
 // PubSubEvent is a published message, subscription confirmation, or ping reply.
 // PubSubKind returns the event kind.
@@ -104,42 +105,25 @@ func (p PubSubConn) Ping(data string) error {
 }
 
 func (p PubSubConn) send(command string, channels []string) error {
-	if p.c == nil {
+	if p.conn == nil {
 		return errNoConn
 	}
 	args := make([]any, len(channels))
 	for i, channel := range channels {
 		args[i] = channel
 	}
-	if err := p.c.Send(command, args...); err != nil {
+	if err := p.conn.Send(command, args...); err != nil {
 		return err
 	}
-	return p.c.Flush()
+	return p.conn.Flush()
 }
 
 // Receive reads the next event using the connection's read timeout.
 func (p PubSubConn) Receive() (PubSubEvent, error) {
-	if p.c == nil {
+	if p.conn == nil {
 		return nil, errNoConn
 	}
-	reply, err := p.c.Receive()
-	if err != nil {
-		return nil, err
-	}
-	return decodePubSubEvent(reply)
-}
-
-// ReceiveWithCtx reads the next event as a PubSubMsg, Subscribe, or PubSubPong.
-// Canceling an in-flight receive closes the socket. Call Close to release
-// the connection or its pool slot.
-func (p PubSubConn) ReceiveWithCtx(ctx context.Context) (PubSubEvent, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if p.c == nil {
-		return nil, errNoConn
-	}
-	reply, err := p.c.ReceiveContext(ctx)
+	reply, err := receiveConn(p.conn, p.ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -6,31 +6,34 @@ import (
 	"strings"
 )
 
-// QueryConn adds typed queries and pipelines to a single connection.
+// CmdConn adds typed queries and pipelines to a single connection.
 // Use PubSubConn for subscription and unsubscription commands.
-type QueryConn struct {
-	c connWithContext
+// Command builders copy variadic argument slices. Keep mutable argument values
+// such as []byte stable while Exec is running.
+type CmdConn struct {
+	conn connWithCtx
+	ctx  context.Context
 }
 
 // Close closes or returns the underlying connection. A pooled connection
 // may flush buffered commands and drain their replies before it is returned.
 // Errors are logged through the handler configured by SetErrLog.
-func (q QueryConn) Close() {
-	closeConn(q.c)
+func (q CmdConn) Close() {
+	closeConn(q.conn)
 }
 
 // Err reports why the underlying connection is unusable, or nil if it is healthy.
-func (q QueryConn) Err() error {
-	if q.c == nil {
+func (q CmdConn) Err() error {
+	if q.conn == nil {
 		return errNoConn
 	}
-	return q.c.Err()
+	return q.conn.Err()
 }
 
 var errPubSubCommand = errors.New("redix: use PubSubConn for subscription commands")
 
-func (q QueryConn) checkCommand(command string) error {
-	if q.c == nil {
+func (q CmdConn) checkCommand(command string) error {
+	if q.conn == nil {
 		return errNoConn
 	}
 	// One subscription command can produce multiple replies and misalign the pipeline.
@@ -43,76 +46,56 @@ func (q QueryConn) checkCommand(command string) error {
 
 // Cmd executes the command and returns its reply for typed queries.
 // A cluster connection follows redirects while establishing its initial binding.
-func (q QueryConn) Cmd(command string, args ...any) Result {
+func (q CmdConn) Cmd(command string, args ...any) BaseRes {
 	if err := q.checkCommand(command); err != nil {
-		return Result{err: err}
+		return BaseRes{err: err}
 	}
-	if c, ok := q.c.(*clusterConn); ok {
-		return receivedResult(c.doQuery(command, args...))
+	if q.ctx == nil || q.ctx == baseCtx() {
+		if c, ok := q.conn.(*clusterConn); ok {
+			return receivedResult(c.doQuery(command, args...))
+		}
 	}
-	return receivedResult(q.c.Do(command, args...))
-}
-
-// CmdWithCtx executes the command with cancellation.
-func (q QueryConn) CmdWithCtx(ctx context.Context, command string, args ...any) Result {
-	if err := q.checkCommand(command); err != nil {
-		return Result{err: err}
-	}
-	if err := ctx.Err(); err != nil {
-		return Result{err: err}
-	}
-	return receivedResult(q.c.DoContext(ctx, command, args...))
+	return receivedResult(doConn(q.conn, q.ctx, command, args...))
 }
 
 var errNotClusterConn = errors.New("redix: not a cluster connection")
 
 // Bind selects the cluster node for keys in a pipeline or transaction.
-func (q QueryConn) Bind(keys ...string) error {
-	if c, ok := q.c.(*clusterConn); ok {
+func (q CmdConn) Bind(keys ...string) error {
+	if c, ok := q.conn.(*clusterConn); ok {
 		return c.bindKeys(keys...)
 	}
 	return errNotClusterConn
 }
 
 // ReadOnly opts into reading from a replica before binding a cluster connection.
-func (q QueryConn) ReadOnly() error {
-	if c, ok := q.c.(*clusterConn); ok {
+func (q CmdConn) ReadOnly() error {
+	if c, ok := q.conn.(*clusterConn); ok {
 		return c.setReadOnly()
 	}
 	return errNotClusterConn
 }
 
 // Send writes a command to the connection's output buffer.
-func (q QueryConn) Send(command string, args ...any) error {
+func (q CmdConn) Send(command string, args ...any) error {
 	if err := q.checkCommand(command); err != nil {
 		return err
 	}
-	return q.c.Send(command, args...)
+	return q.conn.Send(command, args...)
 }
 
 // Flush sends buffered commands to the server.
-func (q QueryConn) Flush() error {
-	if q.c == nil {
+func (q CmdConn) Flush() error {
+	if q.conn == nil {
 		return errNoConn
 	}
-	return q.c.Flush()
+	return q.conn.Flush()
 }
 
 // Receive reads the next reply and returns it for typed decoding.
-func (q QueryConn) Receive() Result {
-	if q.c == nil {
-		return Result{err: errNoConn}
+func (q CmdConn) Receive() BaseRes {
+	if q.conn == nil {
+		return BaseRes{err: errNoConn}
 	}
-	return receivedResult(q.c.Receive())
-}
-
-// ReceiveWithCtx reads the next reply with cancellation.
-func (q QueryConn) ReceiveWithCtx(ctx context.Context) Result {
-	if q.c == nil {
-		return Result{err: errNoConn}
-	}
-	if err := ctx.Err(); err != nil {
-		return Result{err: err}
-	}
-	return receivedResult(q.c.ReceiveContext(ctx))
+	return receivedResult(receiveConn(q.conn, q.ctx))
 }

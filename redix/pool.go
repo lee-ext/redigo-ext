@@ -1,4 +1,4 @@
-// Copyright 2012 Gary Burd
+// Copyright 2012, 2014 Gary Burd
 //
 // Licensed under the Apache License, Version 2.0 (the "License"): you may
 // not use this file except in compliance with the License. You may obtain
@@ -20,6 +20,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -36,7 +37,7 @@ var (
 	errPoolClosed = errors.New("redix: get on closed pool")
 )
 
-// Pool maintains a pool of connections. Borrow a connection with GetQuery,
+// Pool maintains a pool of connections. Borrow a connection with GetCmd,
 // GetPubSub, or GetStream and call Close to return it to the pool.
 type Pool struct {
 	// dialFn is an internal function for creating and configuring a
@@ -44,21 +45,21 @@ type Pool struct {
 	//
 	// The connection returned from dialFn must not be in a special state
 	// (subscribed to pubsub channel, transaction started, ...).
-	dialFn func() (connWithContext, error)
+	dialFn func() (connWithCtx, error)
 
 	// dialContextFn is an internal function for creating and configuring a
 	// connection with the given context.
 	//
 	// The connection returned from dialContextFn must not be in a special state
 	// (subscribed to pubsub channel, transaction started, ...).
-	dialContextFn func(ctx context.Context) (connWithContext, error)
+	dialContextFn func(ctx context.Context) (connWithCtx, error)
 
 	// TestOnBorrow is an optional application supplied function for checking
 	// the health of an idle connection before the connection is used again by
 	// the application. Argument lastUsed is the time when the connection was returned
 	// to the pool. If the function returns an error, then the connection is
 	// closed.
-	TestOnBorrow func(c QueryConn, lastUsed time.Time) error
+	TestOnBorrow func(c CmdConn, lastUsed time.Time) error
 
 	// TestOnBorrowContext is an optional application supplied function
 	// for checking the health of an idle connection with the given context
@@ -66,7 +67,7 @@ type Pool struct {
 	// Argument lastUsed is the time when the connection was returned
 	// to the pool. If the function returns an error, then the connection is
 	// closed.
-	TestOnBorrowContext func(ctx context.Context, c QueryConn, lastUsed time.Time) error
+	TestOnBorrowContext func(ctx context.Context, c CmdConn, lastUsed time.Time) error
 
 	// Maximum number of idle connections in the pool.
 	MaxIdle int
@@ -118,53 +119,74 @@ func newDialPool(network, address string, options ...DialOption) *Pool {
 	return &Pool{
 		MaxIdle:     2,
 		IdleTimeout: time.Minute,
-		dialContextFn: func(ctx context.Context) (connWithContext, error) {
+		dialContextFn: func(ctx context.Context) (connWithCtx, error) {
 			return dialContext(ctx, network, address, options...)
 		},
 	}
 }
 
-// GetQuery borrows a query connection. The application must close it after use.
+// GetCmd borrows a query connection. The application must close it after use.
 // If borrowing fails, queries and pipelines return the underlying error.
-func (p *Pool) GetQuery() QueryConn {
-	return QueryConn{c: p.borrowConn()}
+func (p *Pool) GetCmd() CmdConn {
+	conn, _ := p.GetCmdWithCtx(baseCtx())
+	return conn
 }
 
 // GetPubSub borrows a dedicated subscription connection. Close it after use.
 func (p *Pool) GetPubSub() PubSubConn {
-	return PubSubConn{c: p.borrowConn()}
+	conn, _ := p.GetPubSubWithCtx(baseCtx())
+	return conn
 }
 
 // GetStream borrows a dedicated stream connection. Close it after use.
 func (p *Pool) GetStream() StreamConn {
-	return StreamConn{c: p.borrowConn()}
-}
-
-func (p *Pool) borrowConn() connWithContext {
-	conn, err := p.acquire(baseCtx())
-	if err != nil {
-		return errorConn{err}
-	}
+	conn, _ := p.GetStreamWithCtx(baseCtx())
 	return conn
 }
 
-// GetQueryWithCtx borrows a query connection using the provided context.
-//
-// The provided Context must be non-nil. If the context expires before the
-// connection is complete, an error is returned. Any expiration on the context
-// will not affect the returned connection.
-//
-// If the function completes without error, then the application must close the
-// returned connection.
-func (p *Pool) GetQueryWithCtx(ctx context.Context) (QueryConn, error) {
+func (p *Pool) borrowConn(ctx context.Context) (connWithCtx, error) {
 	conn, err := p.acquire(ctx)
-	if err != nil {
-		return QueryConn{c: errorConn{err}}, err
+	if err == nil {
+		err = ctx.Err()
+		if err == nil {
+			return conn, nil
+		}
+		closeConn(conn)
 	}
-	return QueryConn{c: conn}, nil
+	return errorConn{err}, err
 }
 
-func (p *Pool) acquire(ctx context.Context) (connWithContext, error) {
+// GetCmdWithCtx uses ctx to borrow a connection and execute commands on it.
+// Close the connection after use.
+func (p *Pool) GetCmdWithCtx(ctx context.Context) (CmdConn, error) {
+	conn, err := p.borrowConn(ctx)
+	if err != nil {
+		ctx = baseCtx()
+	}
+	return CmdConn{conn: conn, ctx: ctx}, err
+}
+
+// GetPubSubWithCtx uses ctx to borrow a connection and receive events on it.
+// Close the connection after use.
+func (p *Pool) GetPubSubWithCtx(ctx context.Context) (PubSubConn, error) {
+	conn, err := p.borrowConn(ctx)
+	if err != nil {
+		ctx = baseCtx()
+	}
+	return PubSubConn{conn: conn, ctx: ctx}, err
+}
+
+// GetStreamWithCtx uses ctx to borrow a connection and execute stream commands on it.
+// Close the connection after use.
+func (p *Pool) GetStreamWithCtx(ctx context.Context) (StreamConn, error) {
+	conn, err := p.borrowConn(ctx)
+	if err != nil {
+		ctx = baseCtx()
+	}
+	return StreamConn{conn: conn, ctx: ctx}, err
+}
+
+func (p *Pool) acquire(ctx context.Context) (connWithCtx, error) {
 	// Wait until there is a vacant connection in the pool.
 	waited, err := p.waitVacantConn(ctx)
 	if err != nil {
@@ -196,9 +218,8 @@ func (p *Pool) acquire(ctx context.Context) (connWithContext, error) {
 		pc := p.idle.front
 		p.idle.popFront()
 		p.mu.Unlock()
-		query := QueryConn{c: pc.c}
-		if (p.TestOnBorrow == nil || p.TestOnBorrow(query, pc.t) == nil) &&
-			(p.TestOnBorrowContext == nil || p.TestOnBorrowContext(ctx, query, pc.t) == nil) &&
+		if (p.TestOnBorrow == nil || p.TestOnBorrow(CmdConn{conn: pc.c, ctx: baseCtx()}, pc.t) == nil) &&
+			(p.TestOnBorrowContext == nil || p.TestOnBorrowContext(ctx, CmdConn{conn: pc.c, ctx: ctx}, pc.t) == nil) &&
 			(p.MaxConnLifetime == 0 || nowFunc().Sub(pc.created) < p.MaxConnLifetime) && pc.c.Err() == nil {
 			return &activeConn{p: p, pc: pc}, nil
 		}
@@ -372,7 +393,7 @@ func (p *Pool) waitVacantConn(ctx context.Context) (waited time.Duration, err er
 	return 0, nil
 }
 
-func (p *Pool) dial(ctx context.Context) (connWithContext, error) {
+func (p *Pool) dial(ctx context.Context) (connWithCtx, error) {
 	if p.dialContextFn != nil {
 		return p.dialContextFn(ctx)
 	}
@@ -410,6 +431,44 @@ func (p *Pool) put(pc *poolConn, forceClose bool) error {
 	return err
 }
 
+const (
+	connWatchState = 1 << iota
+	connMultiState
+	connSubscribeState
+	connMonitorState
+	connShardSubscribeState
+)
+
+type cmdInfo struct {
+	// Set or Clear these states on connection.
+	Set, Clear int
+}
+
+var commandInfos = map[string]cmdInfo{
+	"WATCH":      {Set: connWatchState},
+	"UNWATCH":    {Clear: connWatchState},
+	"MULTI":      {Set: connMultiState},
+	"EXEC":       {Clear: connWatchState | connMultiState},
+	"DISCARD":    {Clear: connWatchState | connMultiState},
+	"PSUBSCRIBE": {Set: connSubscribeState},
+	"SUBSCRIBE":  {Set: connSubscribeState},
+	"SSUBSCRIBE": {Set: connShardSubscribeState},
+	"MONITOR":    {Set: connMonitorState},
+}
+
+func init() {
+	for n, ci := range commandInfos {
+		commandInfos[strings.ToLower(n)] = ci
+	}
+}
+
+func lookupCommandInfo(command string) cmdInfo {
+	if ci, ok := commandInfos[command]; ok {
+		return ci
+	}
+	return commandInfos[strings.ToUpper(command)]
+}
+
 type activeConn struct {
 	p     *Pool
 	pc    *poolConn
@@ -417,7 +476,7 @@ type activeConn struct {
 }
 
 // discardConn closes a connection without returning it to the idle pool.
-func discardConn(conn connWithContext) error {
+func discardConn(conn connWithCtx) error {
 	if active, ok := conn.(*activeConn); ok {
 		pc := active.pc
 		if pc == nil {
@@ -453,7 +512,7 @@ func (ac *activeConn) Close() error {
 	return errors.Join(err, closeErr)
 }
 
-func (ac *activeConn) reset(conn connWithContext) error {
+func (ac *activeConn) reset(conn connWithCtx) error {
 	if err := conn.Err(); err != nil {
 		return err
 	}
@@ -602,7 +661,7 @@ type idleList struct {
 }
 
 type poolConn struct {
-	c          connWithContext
+	c          connWithCtx
 	t          time.Time
 	created    time.Time
 	next, prev *poolConn

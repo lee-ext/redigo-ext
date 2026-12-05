@@ -10,7 +10,7 @@ import (
 )
 
 type cleanupTestConn struct {
-	connWithContext
+	connWithCtx
 	do       func(command string) (any, error)
 	closeErr error
 }
@@ -30,7 +30,7 @@ func TestQueryConnReportsCloseErrors(t *testing.T) {
 
 	closeErr := errors.New("close failed")
 	commandErr := Error("ERR command failed")
-	conn := wrapQueryConn(cleanupTestConn{
+	conn := CmdConn{ctx: baseCtx(), conn: cleanupTestConn{
 		do: func(command string) (any, error) {
 			if command == "FAIL" {
 				return nil, commandErr
@@ -38,7 +38,7 @@ func TestQueryConnReportsCloseErrors(t *testing.T) {
 			return "PONG", nil
 		},
 		closeErr: closeErr,
-	})
+	}}
 	require.ErrorIs(t, conn.Cmd("FAIL").Err(), commandErr)
 	conn.Close()
 	require.Len(t, reported, 1)
@@ -57,7 +57,7 @@ func TestPoolQueryReportsDiscardError(t *testing.T) {
 
 	closeErr := errors.New("discard failed")
 	p := &Pool{
-		dialFn: func() (connWithContext, error) {
+		dialFn: func() (connWithCtx, error) {
 			return cleanupTestConn{
 				do:       func(string) (any, error) { return "PONG", nil },
 				closeErr: closeErr,
@@ -76,18 +76,18 @@ func TestClusterDiscardsConnectionOnModeError(t *testing.T) {
 	modeErr := Error("ERR mode failed")
 	p := &Pool{
 		MaxIdle: 1,
-		dialFn: func() (connWithContext, error) {
+		dialFn: func() (connWithCtx, error) {
 			return cleanupTestConn{do: func(string) (any, error) { return nil, modeErr }}, nil
 		},
 	}
 	t.Cleanup(func() { require.NoError(t, p.Close()) })
 	cluster := &Cluster{CreatePool: func(string, ...DialOption) (*Pool, error) { return p, nil }}
-	conn, err := cluster.getNodeConn("host:6379", false, true)
+	conn, err := cluster.getNodeConn(baseCtx(), "host:6379", false, true)
 	require.ErrorIs(t, err, modeErr)
 	require.Nil(t, conn)
 	require.Zero(t, p.ActiveCount())
 
-	bound := &clusterConn{rc: p.GetQuery().c, readOnly: true}
+	bound := &clusterConn{rc: p.GetCmd().conn, readOnly: true}
 	require.ErrorIs(t, bound.Close(), modeErr)
 	require.Zero(t, p.ActiveCount())
 }

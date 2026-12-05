@@ -25,8 +25,8 @@ type Error string
 
 func (err Error) Error() string { return string(err) }
 
-// connWithContext is the internal Redis connection interface.
-type connWithContext interface {
+// connWithCtx is the internal Redis connection interface.
+type connWithCtx interface {
 	// Close closes the connection.
 	Close() error
 
@@ -59,7 +59,27 @@ func baseCtx() context.Context {
 	return context.Background()
 }
 
-func closeConn(c connWithContext) {
+func doConn(c connWithCtx, ctx context.Context, command string, args ...any) (Value, error) {
+	if ctx == nil || ctx == baseCtx() {
+		return c.Do(command, args...)
+	}
+	if err := ctx.Err(); err != nil {
+		return Value{}, err
+	}
+	return c.DoContext(ctx, command, args...)
+}
+
+func receiveConn(c connWithCtx, ctx context.Context) (Value, error) {
+	if ctx == nil || ctx == baseCtx() {
+		return c.Receive()
+	}
+	if err := ctx.Err(); err != nil {
+		return Value{}, err
+	}
+	return c.ReceiveContext(ctx)
+}
+
+func closeConn(c connWithCtx) {
 	if c != nil {
 		reportErr(c.Close())
 	}

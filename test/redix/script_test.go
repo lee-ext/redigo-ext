@@ -32,7 +32,7 @@ func ExampleScript() {
 		fmt.Println(err)
 		return
 	}
-	conn := wrapQueryConn(raw)
+	conn := CmdConn{conn: raw, ctx: baseCtx()}
 	defer conn.Close()
 
 	value, present, err := conn.Eval(script, "foo").Get[string]()
@@ -48,7 +48,7 @@ func ExampleScript() {
 func TestScript(t *testing.T) {
 	raw, err := DialDefaultServer()
 	require.NoError(t, err)
-	conn := wrapQueryConn(raw)
+	conn := CmdConn{conn: raw, ctx: baseCtx()}
 	defer conn.Close()
 
 	script := NewScript(2, "--"+rand.Text()+"\nreturn {KEYS[1], KEYS[2], ARGV[1], ARGV[2]}")
@@ -73,9 +73,11 @@ func TestScript(t *testing.T) {
 }
 
 func TestEval(t *testing.T) {
-	raw, err := DialDefaultServer()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	raw, err := DialDefaultServerContext(ctx)
 	require.NoError(t, err)
-	conn := wrapQueryConn(raw)
+	conn := CmdConn{conn: raw, ctx: ctx}
 	defer conn.Close()
 
 	script := NewScript(-1, "--"+rand.Text()+"\nreturn {KEYS[1], tonumber(ARGV[1])}")
@@ -85,7 +87,7 @@ func TestEval(t *testing.T) {
 	require.Equal(t, []bool{false}, hasScript)
 	require.Equal(t, []bool{true}, present)
 
-	tuple, fields, err := conn.EvalWithCtx(t.Context(), script, 1, key, "42").GetT2[string, int64]()
+	tuple, fields, err := conn.Eval(script, 1, key, "42").GetT2[string, int64]()
 	require.NoError(t, err)
 	require.Equal(t, [2]bool{true, true}, fields)
 	require.Equal(t, T2[string, int64]{V0: key, V1: 42}, tuple)
@@ -99,9 +101,8 @@ func TestEval(t *testing.T) {
 	require.Equal(t, [2]bool{true, true}, fields)
 	require.Equal(t, T2[string, int64]{V0: key, V1: 43}, tuple)
 
-	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, _, err = conn.EvalWithCtx(ctx, script, 1, key, "44").GetT2[string, int64]()
+	_, _, err = conn.Eval(script, 1, key, "44").GetT2[string, int64]()
 	require.ErrorIs(t, err, context.Canceled)
 	require.NoError(t, conn.Err())
 }

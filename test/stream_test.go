@@ -12,11 +12,14 @@ func TestStream(t *testing.T) {
 	pool := integrationPool(t, redix.RESP3)
 	key := integrationKey("stream")
 	t.Cleanup(func() {
-		conn := pool.GetQuery()
+		conn := pool.GetCmd()
 		defer conn.Close()
 		require.NoError(t, conn.Cmd("DEL", key).Err())
 	})
-	stream := pool.GetStream()
+	ctx, cancel := context.WithTimeout(t.Context(), integrationTimeout)
+	defer cancel()
+	stream, err := pool.GetStreamWithCtx(ctx)
+	require.NoError(t, err)
 	defer stream.Close()
 
 	const group = "workers"
@@ -38,13 +41,20 @@ func TestStream(t *testing.T) {
 	require.True(t, present)
 	require.Equal(t, []byte{0, 255}, payload)
 
-	ctx, cancel := context.WithTimeout(t.Context(), integrationTimeout)
-	defer cancel()
-	batches, err := stream.ReadWithCtx(ctx, 1, 0, redix.StreamCursor{Key: key, ID: "0"})
+	query := pool.GetCmd()
+	defer query.Close()
+	byID, err := query.XRange(key, "-", "+").Exec().GetMap[string, redix.Value]()
+	require.NoError(t, err)
+	require.Equal(t, redix.KindArray, byID[id].Kind())
+	metadata, err := query.XInfo("STREAM", key).Exec().MGetT2[string, redix.Value]()
+	require.NoError(t, err)
+	require.NotEmpty(t, metadata)
+
+	batches, err := stream.Read(1, 0, redix.StreamCursor{Key: key, ID: "0"})
 	require.NoError(t, err)
 	require.Equal(t, []redix.StreamBatch{{Name: key, Messages: messages}}, batches)
 
-	batches, err = stream.ReadGroupWithCtx(ctx, group, "worker-1", 1, 0,
+	batches, err = stream.ReadGroup(group, "worker-1", 1, 0,
 		redix.StreamCursor{Key: key, ID: ">"})
 	require.NoError(t, err)
 	require.Equal(t, []redix.StreamBatch{{Name: key, Messages: messages}}, batches)

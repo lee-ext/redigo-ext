@@ -15,7 +15,6 @@
 package redix
 
 import (
-	"context"
 	"crypto/sha1"
 	"encoding/hex"
 	"errors"
@@ -57,54 +56,33 @@ func (s *Script) Hash() string {
 
 // Eval executes a Lua script and returns its reply for typed queries.
 // It tries EVALSHA first and falls back to EVAL on a NOSCRIPT reply.
-func (q QueryConn) Eval(script *Script, keysAndArgs ...any) Result {
-	if q.c == nil {
-		return Result{err: errNoConn}
+func (q CmdConn) Eval(script *Script, keysAndArgs ...any) BaseRes {
+	if q.conn == nil {
+		return BaseRes{err: errNoConn}
 	}
 	if script == nil {
-		return Result{err: errNilScript}
+		return BaseRes{err: errNilScript}
 	}
-	reply, err := q.c.Do("EVALSHA", script.args(script.hash, keysAndArgs)...)
+	reply, err := doConn(q.conn, q.ctx, "EVALSHA", script.args(script.hash, keysAndArgs)...)
 	if err != nil && strings.HasPrefix(err.Error(), "NOSCRIPT ") {
-		return receivedResult(q.c.Do("EVAL", script.args(script.src, keysAndArgs)...))
+		return receivedResult(doConn(q.conn, q.ctx, "EVAL", script.args(script.src, keysAndArgs)...))
 	}
 	return receivedResult(reply, err)
 }
 
-// EvalWithCtx is like Eval with cancellation.
-func (q QueryConn) EvalWithCtx(ctx context.Context, script *Script, keysAndArgs ...any) Result {
-	if q.c == nil {
-		return Result{err: errNoConn}
-	}
-	if script == nil {
-		return Result{err: errNilScript}
-	}
-	if err := ctx.Err(); err != nil {
-		return Result{err: err}
-	}
-	reply, err := q.c.DoContext(ctx, "EVALSHA", script.args(script.hash, keysAndArgs)...)
-	if err == nil || !strings.HasPrefix(err.Error(), "NOSCRIPT ") {
-		return receivedResult(reply, err)
-	}
-	if err := ctx.Err(); err != nil {
-		return Result{err: err}
-	}
-	return receivedResult(q.c.DoContext(ctx, "EVAL", script.args(script.src, keysAndArgs)...))
-}
-
 // SendHash evaluates the script without waiting for the reply. The script is
 // evaluated with the EVALSHA command. The application must ensure that the
-// script is loaded by a previous call to Send, QueryConn.Eval, or Load.
-func (s *Script) SendHash(q QueryConn, keysAndArgs ...any) error {
+// script is loaded by a previous call to Send, CmdConn.Eval, or Load.
+func (s *Script) SendHash(q CmdConn, keysAndArgs ...any) error {
 	return q.Send("EVALSHA", s.args(s.hash, keysAndArgs)...)
 }
 
 // Send evaluates the script without waiting for the reply.
-func (s *Script) Send(q QueryConn, keysAndArgs ...any) error {
+func (s *Script) Send(q CmdConn, keysAndArgs ...any) error {
 	return q.Send("EVAL", s.args(s.src, keysAndArgs)...)
 }
 
 // Load loads the script without evaluating it.
-func (s *Script) Load(q QueryConn) error {
+func (s *Script) Load(q CmdConn) error {
 	return q.Cmd("SCRIPT", "LOAD", s.src).Err()
 }

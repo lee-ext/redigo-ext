@@ -44,7 +44,7 @@ func appendTestData(raw []byte, reply any) []byte {
 	}
 }
 
-func resultFromTestReply(reply any, err error) Result {
+func resultFromTestReply(reply any, err error) BaseRes {
 	if err != nil {
 		return receivedResult(Value{}, err)
 	}

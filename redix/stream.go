@@ -10,17 +10,18 @@ import (
 // StreamConn runs stream commands on one connection. Use it from one goroutine
 // at a time. A blocking read occupies the connection until it returns.
 type StreamConn struct {
-	c connWithContext
+	conn connWithCtx
+	ctx  context.Context
 }
 
 // Close closes or returns the underlying connection.
-func (s StreamConn) Close() { closeConn(s.c) }
+func (s StreamConn) Close() { closeConn(s.conn) }
 
 func (s StreamConn) do(command string, args ...any) (Value, error) {
-	if s.c == nil {
+	if s.conn == nil {
 		return Value{}, errNoConn
 	}
-	return s.c.Do(command, args...)
+	return doConn(s.conn, s.ctx, command, args...)
 }
 
 // StreamCursor identifies a stream and the starting ID for a read.
@@ -74,25 +75,13 @@ func (s StreamConn) CreateGroup(key, group, id string, mkStream bool) error {
 // time, and a negative block lets the server wait indefinitely.
 // A missing reply or server-side block timeout returns nil, nil.
 func (s StreamConn) Read(count int, block time.Duration, cursors ...StreamCursor) ([]StreamBatch, error) {
-	return s.ReadWithCtx(baseCtx(), count, block, cursors...)
-}
-
-// ReadWithCtx is like Read with cancellation. Canceling an in-flight read
-// closes the underlying socket.
-func (s StreamConn) ReadWithCtx(ctx context.Context, count int, block time.Duration, cursors ...StreamCursor) ([]StreamBatch, error) {
-	return s.readWithCtx(ctx, "XREAD", nil, count, block, cursors)
+	return s.read("XREAD", nil, count, block, cursors)
 }
 
 // ReadGroup reads entries for a consumer. Use ">" as the cursor ID for
 // new entries, and Ack after processing them. Count and block follow Read.
 func (s StreamConn) ReadGroup(group, consumer string, count int, block time.Duration, cursors ...StreamCursor) ([]StreamBatch, error) {
-	return s.ReadGroupWithCtx(baseCtx(), group, consumer, count, block, cursors...)
-}
-
-// ReadGroupWithCtx is like ReadGroup with the cancellation behavior of
-// ReadWithCtx.
-func (s StreamConn) ReadGroupWithCtx(ctx context.Context, group, consumer string, count int, block time.Duration, cursors ...StreamCursor) ([]StreamBatch, error) {
-	return s.readWithCtx(ctx, "XREADGROUP", []any{"GROUP", group, consumer}, count, block, cursors)
+	return s.read("XREADGROUP", []any{"GROUP", group, consumer}, count, block, cursors)
 }
 
 // Ack acknowledges entries and returns the number removed from the pending list.
@@ -358,14 +347,11 @@ func optionalStreamMsg(value Value) (*StreamMsg, error) {
 	return &msg, nil
 }
 
-func (s StreamConn) readWithCtx(ctx context.Context, command string, args []any, count int, block time.Duration, cursors []StreamCursor) ([]StreamBatch, error) {
+func (s StreamConn) read(command string, args []any, count int, block time.Duration, cursors []StreamCursor) ([]StreamBatch, error) {
 	if len(cursors) == 0 {
 		return nil, errors.New("redix: stream read requires at least one cursor")
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if s.c == nil {
+	if s.conn == nil {
 		return nil, errNoConn
 	}
 	if count > 0 {
@@ -384,7 +370,14 @@ func (s StreamConn) readWithCtx(ctx context.Context, command string, args []any,
 
 	var reply Value
 	var err error
-	if cluster, ok := s.c.(*clusterConn); ok {
+	if cluster, ok := s.conn.(*clusterConn); ok {
+		ctx := s.ctx
+		if ctx == nil {
+			ctx = baseCtx()
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		slot := Slot(cursors[0].Key)
 		for _, cursor := range cursors[1:] {
 			if Slot(cursor.Key) != slot {
@@ -393,7 +386,7 @@ func (s StreamConn) readWithCtx(ctx context.Context, command string, args []any,
 		}
 		reply, err = cluster.doContext(ctx, slot, command, args...)
 	} else {
-		reply, err = s.c.DoContext(ctx, command, args...)
+		reply, err = doConn(s.conn, s.ctx, command, args...)
 	}
 	if err != nil {
 		return nil, err

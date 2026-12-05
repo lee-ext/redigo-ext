@@ -26,10 +26,10 @@ func main() {
 	}
 	defer pool.Close()
 
-	conn := pool.GetQuery()
+	conn := pool.GetCmd()
 	defer conn.Close()
 
-	name, present, err := conn.Cmd("GET", "user:42:name").Get[string]()
+	name, present, err := conn.Get("user:42:name").Exec().Get[string]()
 	if err != nil {
 		log.Print(err)
 		return
@@ -40,11 +40,36 @@ func main() {
 }
 ```
 
-Share the pool across goroutines and borrow a connection with `GetQuery`, `GetPubSub`, or `GetStream` on either a pool or a cluster. Call `Close` after use. Use `pool.GetQueryWithCtx(ctx)` to limit how long borrowing a query connection can take. `Dial` and `DialURL` return a direct `QueryConn`.
+Share the pool across goroutines and borrow a connection with `GetCmd`, `GetPubSub`, or `GetStream` on either a pool or a cluster. Call `Close` after use. Use `GetCmdWithCtx`, `GetPubSubWithCtx`, or `GetStreamWithCtx` to bind a context when acquiring a connection. A cluster selects a node on first use. For a direct `CmdConn`, use `DialContext` or `DialURLContext` to bind the context during dialing.
 
 Connections use RESP2 by default. Pass `redix.DialProtocol(redix.RESP3)` to `Dial`, `DialURL`, `DialPool`, or `DialCluster` to negotiate RESP3 with `HELLO 3`. The server must support RESP3. Authentication and the client name can be sent in the handshake. [HELLO](https://redis.io/docs/latest/commands/hello/)
 
 Use `conn.Cmd(command, args...).Err()` when you only need to check for a command error.
+
+## Command builders
+
+Common commands have dedicated builders. Options return a copy of the command. `Exec()` sends it on the same connection and returns the methods for its reply shape.
+
+```go
+conn, err := pool.GetCmdWithCtx(ctx)
+if err != nil {
+	log.Print(err)
+	return
+}
+defer conn.Close()
+
+status, written, err := conn.Set("user:42:name", "Ada").NX().PX(10_000).Exec().Get[string]()
+
+names, present, err := conn.MGet("user:42:name", "user:43:name").Exec().MGet[string]()
+
+fields, err := conn.HGetAll("user:42").Exec().GetMap[string, string]()
+```
+
+`written` is false when `SET NX` returns a null reply. `MGet` returns one presence flag per requested key. With `HGetAll`, use `GetMap` for a Go map or `MGetT2` for key-value pairs in reply order. Both methods support RESP2 and RESP3. Use `conn.Cmd(...)` for a raw command with the full `BaseRes` API.
+
+Use `conn.ZRange(key, 0, -1).WithScores().Exec().GetMap[string, float64]()` to look up scores by member. Use `MGetT2` on the same result to keep reply order. Both methods also work with `ZPopMin` and `ZPopMax` in either RESP version.
+
+## Reply conversion
 
 Cleanup and background errors are written to standard error by default. Use `redix.SetErrLog(func(err error) { log.Print(err) })` to route them to your own logger, or pass `nil` to disable error logging.
 
@@ -57,7 +82,7 @@ Use `GetMap[K, V]` for RESP3 maps or nested key-value pairs. `MGetT2[A, B]` also
 ## Pipelines
 
 ```go
-conn := pool.GetQuery()
+conn := pool.GetCmd()
 defer conn.Close()
 
 keys := []string{"user:42:name", "user:43:name"}
@@ -83,14 +108,18 @@ for _, key := range keys {
 }
 ```
 
-`Cmd` executes the command immediately, and `Receive` reads the next reply immediately. Both return a `Result` that can be decoded more than once. For a pipeline, flush the batch and read one reply per command in order. Closing a pooled connection can flush pending commands and drain their replies. Use `conn.Bind(keys...)` to select the cluster node before starting a pipeline or transaction.
+`Cmd` executes the command immediately, and `Receive` reads the next reply immediately. Both return a `BaseRes` that can be decoded more than once. For a pipeline, flush the batch and read one reply per command in order. Closing a pooled connection can flush pending commands and drain their replies. Use `conn.Bind(keys...)` to select the cluster node before starting a pipeline or transaction.
 
 ## Pub/Sub
 
-Keep a dedicated connection for subscriptions and publish on a separate connection. `Receive()` and `ReceiveWithCtx(ctx)` each return a `PubSubMsg`, `Subscribe`, or `PubSubPong`. Direct, pattern, and shard messages all report `"message"` from `PubSubKind()`. Use `PubSubMsg.Get[T]()` to convert the payload, or read `Data` for the original bytes. [Redis Pub/Sub](https://redis.io/docs/latest/develop/pubsub/)
+Keep a dedicated connection for subscriptions and publish on a separate connection. `Receive()` returns a `PubSubMsg`, `Subscribe`, or `PubSubPong`. Use `GetPubSubWithCtx(ctx)` to set the context for receives. Direct, pattern, and shard messages all report `"message"` from `PubSubKind()`. Use `PubSubMsg.Get[T]()` to convert the payload, or read `Data` for the original bytes. [Redis Pub/Sub](https://redis.io/docs/latest/develop/pubsub/)
 
 ```go
-sub := pool.GetPubSub()
+sub, err := pool.GetPubSubWithCtx(ctx)
+if err != nil {
+	log.Print(err)
+	return
+}
 defer sub.Close()
 
 if err := sub.Subscribe("orders"); err != nil {
@@ -98,7 +127,7 @@ if err := sub.Subscribe("orders"); err != nil {
 	return
 }
 for {
-	event, err := sub.ReceiveWithCtx(ctx)
+	event, err := sub.Receive()
 	if err != nil {
 		log.Print(err)
 		return
@@ -125,7 +154,7 @@ For sharded Pub/Sub, use `SSubscribe` and `SUnsubscribe`, and publish with `Cmd(
 
 ```go
 script := redix.NewScript(1, "return {KEYS[1], tonumber(ARGV[1])}")
-conn := pool.GetQuery()
+conn := pool.GetCmd()
 defer conn.Close()
 
 row, present, err := conn.Eval(script, "orders:42", "7").GetT2[string, int64]()
@@ -138,15 +167,19 @@ if present[0] && present[1] {
 }
 ```
 
-`Eval` returns the same `Result` as `Cmd`. It tries `EVALSHA` first and runs `EVAL` when Redis returns `NOSCRIPT`. Use `EvalWithCtx` to pass a deadline or cancellation signal. To queue a script in a pipeline, use `script.Send(conn, args...)` and decode the reply with `conn.Receive()`. [EVALSHA](https://redis.io/docs/latest/commands/evalsha/) · [EVAL](https://redis.io/docs/latest/commands/eval/)
+`Eval` returns the same `BaseRes` as `Cmd`. It tries `EVALSHA` first and runs `EVAL` when Redis returns `NOSCRIPT`. To queue a script in a pipeline, use `script.Send(conn, args...)` and decode the reply with `conn.Receive()`. [EVALSHA](https://redis.io/docs/latest/commands/evalsha/) · [EVAL](https://redis.io/docs/latest/commands/eval/)
 
 ## Streams
 
 ```go
-stream := pool.GetStream()
+stream, err := pool.GetStreamWithCtx(ctx)
+if err != nil {
+	log.Print(err)
+	return
+}
 defer stream.Close()
 
-batches, err := stream.ReadWithCtx(ctx, 10, time.Second,
+batches, err := stream.Read(10, time.Second,
 	redix.StreamCursor{Key: "orders", ID: "0"},
 )
 if err != nil {
@@ -162,7 +195,7 @@ for _, batch := range batches {
 }
 ```
 
-`Read` and `ReadGroup` return a nil slice when the server returns no entries. Use `ReadWithCtx` or `ReadGroupWithCtx` to pass a deadline or cancellation signal. A blocking read occupies its connection until it returns. For a consumer group, use cursor ID `>` to read new entries and call `Ack` after processing them. In a cluster, streams read together must share a slot. [XREAD](https://redis.io/docs/latest/commands/xread/) · [XREADGROUP](https://redis.io/docs/latest/commands/xreadgroup/)
+`Read` and `ReadGroup` return a nil slice when the server returns no entries. Use `GetStreamWithCtx(ctx)` to set the context for stream commands. A blocking read occupies its connection until it returns. For a consumer group, use cursor ID `>` to read new entries and call `Ack` after processing them. In a cluster, streams read together must share a slot. [XREAD](https://redis.io/docs/latest/commands/xread/) · [XREADGROUP](https://redis.io/docs/latest/commands/xreadgroup/)
 
 Use `message.GetField[int64]("user_id")` to decode the first field with that name. A missing or null field returns the zero value, `false`, and a nil error.
 
@@ -180,7 +213,7 @@ if err != nil {
 }
 defer cluster.Close()
 
-conn := cluster.GetQuery()
+conn := cluster.GetCmd()
 defer conn.Close()
 
 value, present, err := conn.Cmd("GET", "user:42:name").Get[string]()

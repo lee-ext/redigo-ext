@@ -21,7 +21,7 @@ import (
 )
 
 // zpop pops a value from the ZSET key using WATCH/MULTI/EXEC commands.
-func zpop(c connWithContext, key string) (result string, err error) {
+func zpop(c connWithCtx, key string) (result string, err error) {
 
 	defer func() {
 		// Return connection to normal state on error.
@@ -36,7 +36,7 @@ func zpop(c connWithContext, key string) (result string, err error) {
 			return "", err
 		}
 
-		members, _, err := wrapQueryConn(c).Cmd("ZRANGE", key, 0, 0).MGet[string]()
+		members, _, err := (CmdConn{conn: c, ctx: baseCtx()}).Cmd("ZRANGE", key, 0, 0).MGet[string]()
 		if err != nil {
 			return "", err
 		}
@@ -109,7 +109,7 @@ func Example_zpop() {
 
 	// Pop using a script.
 
-	value, present, err := wrapQueryConn(c).Eval(zpopScript, "zset").Get[string]()
+	value, present, err := (CmdConn{conn: c, ctx: baseCtx()}).Eval(zpopScript, "zset").Get[string]()
 	if err != nil {
 		fmt.Println(err)
 		return

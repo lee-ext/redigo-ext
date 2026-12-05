@@ -46,13 +46,17 @@ func TestClusterRedis(t *testing.T) {
 		cluster, err := DialCluster(ports, DialProtocol(RESP3), DialReadTimeout(2*time.Second))
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, cluster.Close()) })
-		query := cluster.GetQuery()
+		query, err := cluster.GetCmdWithCtx(t.Context())
+		require.NoError(t, err)
 		t.Cleanup(query.Close)
 
 		const key = "cluster:resp3:hash"
-		t.Cleanup(func() { require.NoError(t, query.Cmd("DEL", key).Err()) })
+		t.Cleanup(func() {
+			_, err := commandOnBorrowed(cluster, "DEL", key)
+			require.NoError(t, err)
+		})
 		require.NoError(t, query.Cmd("HSET", key, "count", 42).Err())
-		fields, err := query.CmdWithCtx(t.Context(), "HGETALL", key).GetMap[string, int64]()
+		fields, err := query.Cmd("HGETALL", key).GetMap[string, int64]()
 		require.NoError(t, err)
 		require.Equal(t, map[string]int64{"count": 42}, fields)
 	})
@@ -89,7 +93,7 @@ func testClusterShardPubSub(t *testing.T, ports []string) {
 	}
 	sub := cluster.GetPubSub()
 	t.Cleanup(func() {
-		if sub.c != nil {
+		if sub.conn != nil {
 			sub.Close()
 		}
 	})
@@ -123,15 +127,15 @@ func testClusterShardPubSub(t *testing.T, ports []string) {
 	require.NoError(t, sub.Subscribe(second))
 	ack("subscribe", second, 1)
 	publish(1)
-	conn := sub.c.(*clusterConn)
+	conn := sub.conn.(*clusterConn)
 	previous := conn.rc.(*activeConn).pc.c
 	sub.Close()
 	sub = PubSubConn{}
 
-	query := cluster.GetQuery()
+	query := cluster.GetCmd()
 	t.Cleanup(query.Close)
 	require.NoError(t, query.Bind(first))
-	require.Same(t, previous, query.c.(*clusterConn).rc.(*activeConn).pc.c)
+	require.Same(t, previous, query.conn.(*clusterConn).rc.(*activeConn).pc.c)
 	pong, _, err := query.Cmd("PING").Get[string]()
 	require.NoError(t, err)
 	require.Equal(t, "PONG", pong)
@@ -157,7 +161,7 @@ func testClusterQueries(t *testing.T, ports []string) {
 	require.NoError(t, err)
 
 	t.Run("typed query", func(t *testing.T) {
-		conn := cluster.GetQuery()
+		conn := cluster.GetCmd()
 		t.Cleanup(conn.Close)
 		number, present, err := conn.Cmd("GET", []byte(second)).Get[int64]()
 		require.NoError(t, err)
@@ -166,7 +170,7 @@ func testClusterQueries(t *testing.T, ports []string) {
 	})
 
 	t.Run("pipeline", func(t *testing.T) {
-		conn := cluster.GetQuery()
+		conn := cluster.GetCmd()
 		t.Cleanup(conn.Close)
 		require.NoError(t, conn.Bind(first))
 		value, present, err := conn.Cmd("GET", first).Get[string]()
@@ -288,7 +292,7 @@ func testLayoutMovedWithReplica(t *testing.T, ports []string) {
 	}
 	defer func() { _ = c.Close() }()
 
-	conn := c.GetQuery().c.(*clusterConn)
+	conn := c.GetCmd().conn.(*clusterConn)
 	defer func() { _ = conn.Close() }()
 
 	// Bind to the startup node before asking for a key in another node's slot.
@@ -356,7 +360,7 @@ func TestClusterNoNode(t *testing.T) {
 	c := &Cluster{}
 	defer func() { _ = c.Close() }()
 
-	conn := c.GetQuery().c.(*clusterConn)
+	conn := c.GetCmd().conn.(*clusterConn)
 	_, err := conn.Do("A")
 	if assert.Error(t, err, "Do") {
 		assert.Contains(t, err.Error(), "failed to get a connection", "expected message")
@@ -375,7 +379,7 @@ func testClusterNeedsRefresh(t *testing.T, ports []string) {
 	}
 	defer func() { _ = c.Close() }()
 
-	conn := c.GetQuery().c.(*clusterConn)
+	conn := c.GetCmd().conn.(*clusterConn)
 	defer func() { _ = conn.Close() }()
 
 	// at this point, no mapping is stored
@@ -411,14 +415,14 @@ func testClusterClose(t *testing.T, ports []string) {
 	require.NoError(t, c.Refresh())
 
 	// get some connections before closing
-	connUnbound := c.GetQuery().c
+	connUnbound := c.GetCmd().conn
 	defer func() { _ = connUnbound.Close() }()
 
-	connBound := c.GetQuery().c.(*clusterConn)
+	connBound := c.GetCmd().conn.(*clusterConn)
 	defer func() { _ = connBound.Close() }()
 	_ = connBound.bindKeys("b")
 
-	connRetry := c.GetQuery().c
+	connRetry := c.GetCmd().conn
 	defer func() { _ = connRetry.Close() }()
 	connRetry, _ = newRetryConn(connRetry, 3, time.Millisecond)
 
@@ -428,7 +432,7 @@ func testClusterClose(t *testing.T, ports []string) {
 	if err := c.Close(); assert.Error(t, err, "Close after Close") {
 		assert.Contains(t, err.Error(), "redix: cluster closed", "expected message")
 	}
-	if conn := c.GetQuery().c; assert.Error(t, conn.Err(), "GetQuery after Close") {
+	if conn := c.GetCmd().conn; assert.Error(t, conn.Err(), "GetCmd after Close") {
 		assert.Contains(t, conn.Err().Error(), "redix: cluster closed", "expected message")
 	}
 	if _, err := c.Dial(); assert.Error(t, err, "Dial after Close") {
@@ -457,7 +461,7 @@ func testClusterClose(t *testing.T, ports []string) {
 
 func testClusterClosedRefresh(t *testing.T, ports []string) {
 	c := &Cluster{StartupNodes: ports}
-	conn := c.GetQuery().c
+	conn := c.GetCmd().conn
 	defer func() { _ = conn.Close() }()
 
 	require.NoError(t, c.Close())
@@ -478,10 +482,10 @@ func TestClusterPoolDiscardsBrokenConnection(t *testing.T) {
 			broken := newConn(client, 0, 0)
 			require.NoError(t, broken.Close())
 
-			pool := &Pool{MaxIdle: 1, dialFn: func() (connWithContext, error) { return broken, nil }}
+			pool := &Pool{MaxIdle: 1, dialFn: func() (connWithCtx, error) { return broken, nil }}
 			t.Cleanup(func() { require.NoError(t, pool.Close()) })
 			c := &Cluster{PoolWaitTime: wait}
-			conn, err := c.getFromPool(pool)
+			conn, err := c.getFromPool(baseCtx(), pool)
 			require.ErrorIs(t, err, broken.Err())
 			require.Nil(t, conn)
 			require.Zero(t, pool.ActiveCount())
@@ -497,7 +501,7 @@ func TestGetPoolTimedOut(t *testing.T) {
 
 	p := &Pool{
 		MaxActive: 1,
-		dialFn: func() (connWithContext, error) {
+		dialFn: func() (connWithCtx, error) {
 			return dial("tcp", s.Addr)
 		},
 		Wait: true,
@@ -507,14 +511,14 @@ func TestGetPoolTimedOut(t *testing.T) {
 	}
 	defer func() { _ = c.Close() }()
 
-	conn, err := c.getFromPool(p)
+	conn, err := c.getFromPool(baseCtx(), p)
 	if assert.NoError(t, err) {
 		defer func() { _ = conn.Close() }()
 	}
 
 	// second connection should be failed because we only have 1 MaxActive
 	start := time.Now()
-	_, err = c.getFromPool(p)
+	_, err = c.getFromPool(baseCtx(), p)
 	if assert.Error(t, err) {
 		assert.Equal(t, context.DeadlineExceeded, err)
 		assert.True(t, time.Since(start) >= 100*time.Millisecond)
@@ -536,7 +540,7 @@ func TestGetPoolWaitOnFull(t *testing.T) {
 
 	p := &Pool{
 		MaxActive: 1,
-		dialFn: func() (connWithContext, error) {
+		dialFn: func() (connWithCtx, error) {
 			return dial("tcp", s.Addr)
 		},
 		Wait: true,
@@ -547,12 +551,12 @@ func TestGetPoolWaitOnFull(t *testing.T) {
 	defer func() { _ = c.Close() }()
 
 	// first connection OK
-	conn, err := c.getFromPool(p)
+	conn, err := c.getFromPool(baseCtx(), p)
 	assert.NoError(t, err)
 
 	// second connection should be failed because we only have 1 MaxActive
 	start := time.Now()
-	_, err = c.getFromPool(p)
+	_, err = c.getFromPool(baseCtx(), p)
 	if assert.Error(t, err) {
 		assert.Equal(t, context.DeadlineExceeded, err)
 		assert.True(t, time.Since(start) >= waitTime)
@@ -564,7 +568,7 @@ func TestGetPoolWaitOnFull(t *testing.T) {
 	}()
 
 	start = time.Now()
-	conn2, err := c.getFromPool(p)
+	conn2, err := c.getFromPool(baseCtx(), p)
 	if assert.NoError(t, err) {
 		assert.True(t, time.Since(start) >= usageTime)
 	}
@@ -576,10 +580,10 @@ func createPool(addr string, opts ...DialOption) (*Pool, error) {
 		MaxIdle:     5,
 		MaxActive:   10,
 		IdleTimeout: time.Minute,
-		dialFn: func() (connWithContext, error) {
+		dialFn: func() (connWithCtx, error) {
 			return dial("tcp", addr, opts...)
 		},
-		TestOnBorrow: func(c QueryConn, _ time.Time) error {
+		TestOnBorrow: func(c CmdConn, _ time.Time) error {
 			return c.Cmd("PING").Err()
 		},
 	}, nil
@@ -807,7 +811,7 @@ func TestCommands(t *testing.T) {
 func runTransactionsCommands(t *testing.T, c *Cluster, wg *sync.WaitGroup) {
 	defer wg.Done()
 
-	conn := c.GetQuery().c.(*clusterConn)
+	conn := c.GetCmd().conn.(*clusterConn)
 	defer func() { _ = conn.Close() }()
 	require.NoError(t, conn.bindKeys("tr{a}1", "tr{a}2"), "Bind")
 
@@ -831,14 +835,14 @@ func runTransactionsCommands(t *testing.T, c *Cluster, wg *sync.WaitGroup) {
 }
 
 func runPubSubCommands(t *testing.T, c *Cluster) {
-	sub := c.GetPubSub()
-	defer sub.Close()
-
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
+	sub, err := c.GetPubSubWithCtx(ctx)
+	require.NoError(t, err)
+	defer sub.Close()
 	receive := func(want PubSubEvent) {
 		t.Helper()
-		event, err := sub.ReceiveWithCtx(ctx)
+		event, err := sub.Receive()
 		require.NoError(t, err)
 		require.Equal(t, want, event)
 		require.Equal(t, want.PubSubKind(), event.PubSubKind())
@@ -848,7 +852,7 @@ func runPubSubCommands(t *testing.T, c *Cluster) {
 	require.NoError(t, sub.Subscribe("e1"))
 	receive(Subscribe{Action: "subscribe", Channel: "e1", Count: 2})
 
-	_, err := commandOnBorrowed(c, "PUBLISH", "ev1", "a")
+	_, err = commandOnBorrowed(c, "PUBLISH", "ev1", "a")
 	require.NoError(t, err)
 	receive(PubSubMsg{Channel: "ev1", Pattern: "ev*", Data: []byte("a")})
 	_, err = commandOnBorrowed(c, "PUBLISH", "e1", "b")
@@ -879,12 +883,13 @@ func runStreamCommands(t *testing.T, c *Cluster) {
 	otherID, err := writer.Add(otherKey, "*", "name", "invoice")
 	require.NoError(t, err)
 
-	reader := c.GetStream()
-	defer reader.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
+	reader, err := c.GetStreamWithCtx(ctx)
+	require.NoError(t, err)
+	defer reader.Close()
 	cursor := StreamCursor{Key: key, ID: "0"}
-	batches, err := reader.ReadWithCtx(ctx, 1, 0, cursor, StreamCursor{Key: otherKey, ID: "0"})
+	batches, err := reader.Read(1, 0, cursor, StreamCursor{Key: otherKey, ID: "0"})
 	require.NoError(t, err)
 	require.Len(t, batches, 2)
 	require.Equal(t, key, batches[0].Name)
@@ -892,11 +897,11 @@ func runStreamCommands(t *testing.T, c *Cluster) {
 	require.Equal(t, otherKey, batches[1].Name)
 	require.Equal(t, otherID, batches[1].Messages[0].ID)
 
-	_, err = reader.ReadWithCtx(ctx, 0, 0, cursor, StreamCursor{Key: "{elsewhere}:events", ID: "0"})
+	_, err = reader.Read(0, 0, cursor, StreamCursor{Key: "{elsewhere}:events", ID: "0"})
 	require.True(t, IsCrossSlot(err), "%v", err)
 
 	cursor.ID = ">"
-	batches, err = reader.ReadGroupWithCtx(ctx, "workers", "worker-1", 0, 0, cursor)
+	batches, err = reader.ReadGroup("workers", "worker-1", 0, 0, cursor)
 	require.NoError(t, err)
 	require.Equal(t, []StreamBatch{{Name: key, Messages: []StreamMsg{
 		{ID: id, Fields: []T2[string, []byte]{{V0: "name", V1: []byte("order")}}},
@@ -914,7 +919,7 @@ func runScriptCommands(t *testing.T, c *Cluster) {
 		return 1
 	`)
 
-	conn := c.GetQuery()
+	conn := c.GetCmd()
 	defer conn.Close()
 
 	result, present, err := conn.Eval(script, key1, key2, "x", "y").Get[int64]()
@@ -944,7 +949,7 @@ func runCommands(t *testing.T, c *Cluster, cmds []redisCmd, wg *sync.WaitGroup) 
 	defer wg.Done()
 
 	for _, cmd := range cmds {
-		conn := c.GetQuery().c
+		conn := c.GetCmd().conn
 		res, err := decodedTestReply(conn.Do(cmd.name, cmd.args...))
 		if cmd.errPattern != "" {
 			if assert.Error(t, err, cmd.name) {

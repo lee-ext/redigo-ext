@@ -103,7 +103,7 @@ func (c *Cluster) reportBackgroundError(source BgErrorSrc, err error) {
 	reportErr(err)
 }
 
-func (c *Cluster) getConnForAddr(addr string, forceDial bool) (connWithContext, error) {
+func (c *Cluster) getConnForAddr(ctx context.Context, addr string, forceDial bool) (connWithCtx, error) {
 	c.mu.RLock()
 	p, err := c.pools[addr], c.err
 	c.mu.RUnlock()
@@ -111,10 +111,10 @@ func (c *Cluster) getConnForAddr(addr string, forceDial bool) (connWithContext, 
 		return nil, err
 	}
 	if c.CreatePool == nil || forceDial {
-		return dialContext(baseCtx(), "tcp", addr, c.DialOptions...)
+		return dialContext(ctx, "tcp", addr, c.DialOptions...)
 	}
 	if p != nil {
-		return c.getFromPool(p)
+		return c.getFromPool(ctx, p)
 	}
 
 	pool, err := c.CreatePool(addr, c.DialOptions...)
@@ -142,21 +142,21 @@ func (c *Cluster) getConnForAddr(addr string, forceDial bool) (connWithContext, 
 	if p != pool {
 		_ = pool.Close()
 	}
-	return c.getFromPool(p)
+	return c.getFromPool(ctx, p)
 }
 
-func (c *Cluster) getFromPool(p *Pool) (connWithContext, error) {
+func (c *Cluster) getFromPool(ctx context.Context, p *Pool) (connWithCtx, error) {
 	if c.PoolWaitTime <= 0 {
-		return p.acquire(baseCtx())
+		return p.acquire(ctx)
 	}
-	ctx, cancel := context.WithTimeout(baseCtx(), c.PoolWaitTime)
+	ctx, cancel := context.WithTimeout(ctx, c.PoolWaitTime)
 	defer cancel()
 	return p.acquire(ctx)
 }
 
 var errNoNodeForSlot = errors.New("redix: cluster no node for slot")
 
-func (c *Cluster) getConnForSlot(slot int, forceDial, readOnly bool) (connWithContext, string, error) {
+func (c *Cluster) getConnForSlot(ctx context.Context, slot int, forceDial, readOnly bool) (connWithCtx, string, error) {
 	c.mu.RLock()
 	addrs := c.mapping[slot]
 	c.mu.RUnlock()
@@ -177,29 +177,32 @@ func (c *Cluster) getConnForSlot(slot int, forceDial, readOnly bool) (connWithCo
 	} else {
 		readOnly = false
 	}
-	conn, err := c.getNodeConn(addr, forceDial, readOnly)
+	conn, err := c.getNodeConn(ctx, addr, forceDial, readOnly)
 	return conn, addr, err
 }
 
-func (c *Cluster) getNodeConn(addr string, forceDial, readOnly bool) (connWithContext, error) {
-	conn, err := c.getConnForAddr(addr, forceDial)
+func (c *Cluster) getNodeConn(ctx context.Context, addr string, forceDial, readOnly bool) (connWithCtx, error) {
+	conn, err := c.getConnForAddr(ctx, addr, forceDial)
 	if err != nil || !readOnly {
 		return conn, err
 	}
-	if _, err := conn.Do("READONLY"); err != nil {
+	if _, err := doConn(conn, ctx, "READONLY"); err != nil {
 		reportErr(discardConn(conn))
 		return nil, err
 	}
 	return conn, nil
 }
 
-func (c *Cluster) getRandomConn(forceDial, readOnly bool) (connWithContext, string, error) {
+func (c *Cluster) getRandomConn(ctx context.Context, forceDial, readOnly bool) (connWithCtx, string, error) {
 	addrs := c.getNodeAddrs(readOnly)
 
 	failures := []error{errors.New("redix: cluster failed to get a connection")}
 	for _, ix := range rand.Perm(len(addrs)) {
+		if err := ctx.Err(); err != nil {
+			return nil, "", err
+		}
 		addr := addrs[ix]
-		conn, err := c.getNodeConn(addr, forceDial, readOnly)
+		conn, err := c.getNodeConn(ctx, addr, forceDial, readOnly)
 		if err == nil {
 			return conn, addr, nil
 		}
@@ -208,16 +211,19 @@ func (c *Cluster) getRandomConn(forceDial, readOnly bool) (connWithContext, stri
 	return nil, "", errors.Join(failures...)
 }
 
-func (c *Cluster) getConn(preferredSlot int, forceDial, readOnly bool) (conn connWithContext, addr string, err error) {
+func (c *Cluster) getConn(ctx context.Context, preferredSlot int, forceDial, readOnly bool) (conn connWithCtx, addr string, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
 	if preferredSlot >= 0 {
-		conn, addr, err = c.getConnForSlot(preferredSlot, forceDial, readOnly)
+		conn, addr, err = c.getConnForSlot(ctx, preferredSlot, forceDial, readOnly)
 		if err == errNoNodeForSlot {
 			c.needsRefresh(nil)
 		}
 	}
 	if preferredSlot < 0 || err != nil {
 		slotErr := err
-		conn, addr, err = c.getRandomConn(forceDial, readOnly)
+		conn, addr, err = c.getRandomConn(ctx, forceDial, readOnly)
 		if err != nil && slotErr != nil && slotErr != errNoNodeForSlot {
 			err = errors.Join(slotErr, err)
 		}
@@ -255,39 +261,70 @@ func (c *Cluster) getNodeAddrs(preferReplicas bool) []string {
 }
 
 // Dial returns a query connection that dials a node without using its pool.
-func (c *Cluster) Dial() (QueryConn, error) {
-	conn := c.newConn(true)
-	if conn.err != nil {
-		return QueryConn{}, conn.err
-	}
-	return QueryConn{c: conn}, nil
+func (c *Cluster) Dial() (CmdConn, error) {
+	return c.DialContext(baseCtx())
 }
 
-// GetQuery borrows a query connection that binds to a cluster node on first use.
+// DialContext uses ctx when binding directly to a node and executing commands.
+func (c *Cluster) DialContext(ctx context.Context) (CmdConn, error) {
+	conn := c.newConn(ctx, true)
+	if conn.err != nil {
+		return CmdConn{}, conn.err
+	}
+	return CmdConn{conn: conn, ctx: ctx}, nil
+}
+
+// GetCmd borrows a query connection that binds to a cluster node on first use.
 // Close it after use.
-func (c *Cluster) GetQuery() QueryConn {
-	return QueryConn{c: c.newConn(false)}
+func (c *Cluster) GetCmd() CmdConn {
+	conn, _ := c.GetCmdWithCtx(baseCtx())
+	return conn
+}
+
+// GetCmdWithCtx uses ctx when binding to a node and executing commands.
+func (c *Cluster) GetCmdWithCtx(ctx context.Context) (CmdConn, error) {
+	conn := c.newConn(ctx, false)
+	return CmdConn{conn: conn, ctx: ctx}, conn.err
 }
 
 // GetPubSub borrows a dedicated subscription connection. It binds to one node.
 // Close it after use.
 func (c *Cluster) GetPubSub() PubSubConn {
-	return PubSubConn{c: c.newConn(false)}
+	conn, _ := c.GetPubSubWithCtx(baseCtx())
+	return conn
+}
+
+// GetPubSubWithCtx uses ctx when binding to a node and receiving events.
+func (c *Cluster) GetPubSubWithCtx(ctx context.Context) (PubSubConn, error) {
+	conn := c.newConn(ctx, false)
+	return PubSubConn{conn: conn, ctx: ctx}, conn.err
 }
 
 // GetStream borrows a dedicated stream connection. It binds to one node.
 // Close it after use.
 func (c *Cluster) GetStream() StreamConn {
-	return StreamConn{c: c.newConn(false)}
+	conn, _ := c.GetStreamWithCtx(baseCtx())
+	return conn
 }
 
-func (c *Cluster) newConn(forceDial bool) *clusterConn {
+// GetStreamWithCtx uses ctx when binding to a node and executing stream commands.
+func (c *Cluster) GetStreamWithCtx(ctx context.Context) (StreamConn, error) {
+	conn := c.newConn(ctx, false)
+	return StreamConn{conn: conn, ctx: ctx}, conn.err
+}
+
+func (c *Cluster) newConn(ctx context.Context, forceDial bool) *clusterConn {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
+	err := c.err
+	if err == nil {
+		err = ctx.Err()
+	}
 	return &clusterConn{
 		cluster:   c,
+		ctx:       ctx,
 		forceDial: forceDial,
-		err:       c.err,
+		err:       err,
 	}
 }
 

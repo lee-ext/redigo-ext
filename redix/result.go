@@ -5,14 +5,14 @@ import (
 	"fmt"
 )
 
-// Result holds a command reply or error for typed decoding.
-type Result struct {
+// BaseRes holds a command reply or error for typed decoding.
+type BaseRes struct {
 	data Value
 	err  error
 }
 
 // Err returns the command error, if any.
-func (r Result) Err() error {
+func (r BaseRes) Err() error {
 	if r.err != nil {
 		return r.err
 	}
@@ -22,13 +22,13 @@ func (r Result) Err() error {
 	return nil
 }
 
-func receivedResult(reply Value, err error) Result {
-	return Result{data: reply, err: err}
+func receivedResult(reply Value, err error) BaseRes {
+	return BaseRes{data: reply, err: err}
 }
 
 // arrayReply returns a zero ArrayView for null replies. Empty arrays retain
 // their initial offset.
-func (r Result) arrayReply() (ArrayView, error) {
+func (r BaseRes) arrayReply() (ArrayView, error) {
 	array, err := ArrayView{}, r.Err()
 	if err == nil {
 		array, err = r.data.AsArray()
@@ -39,7 +39,7 @@ func (r Result) arrayReply() (ArrayView, error) {
 	return array, err
 }
 
-func (r Result) flatArrayReply() (ArrayView, error) {
+func (r BaseRes) flatArrayReply() (ArrayView, error) {
 	if kind := r.data.Kind(); kind == KindMap && r.Err() == nil {
 		return ArrayView{}, r.data.convErr(kind, "ArrayView")
 	}
@@ -79,7 +79,7 @@ func convFunc[T RedisType]() func(Value) (T, error) {
 
 // Get decodes the result to one value of type T.
 // A null reply or ErrNil returns the zero value, false, and a nil error.
-func (r Result) Get[T RedisType]() (T, bool, error) {
+func (r BaseRes) Get[T RedisType]() (T, bool, error) {
 	var value T
 	err := r.Err()
 	if err == nil {
@@ -97,7 +97,7 @@ func (r Result) Get[T RedisType]() (T, bool, error) {
 
 // MGet decodes an array or set and returns a presence flag for each item.
 // A null item leaves the corresponding value at its zero value.
-func (r Result) MGet[T RedisType]() ([]T, []bool, error) {
+func (r BaseRes) MGet[T RedisType]() ([]T, []bool, error) {
 	var values ArrayView
 	var err error
 	if r.data.Kind() == KindSet && r.Err() == nil {
@@ -136,7 +136,7 @@ func tupleFieldErrors(present []bool, fieldErrors []error) error {
 
 // GetMap decodes an RESP map or an array of nested key-value pairs. Null
 // replies return an empty map. Pairs with a null key or value are omitted.
-func (r Result) GetMap[K interface {
+func (r BaseRes) GetMap[K interface {
 	comparable
 	RedisType
 }, V RedisType]() (map[K]V, error) {
@@ -165,7 +165,7 @@ func (r Result) GetMap[K interface {
 
 // GetMapFlat decodes an array of alternating keys and values into a map.
 // Null replies, keys, and values are handled as in GetMap.
-func (r Result) GetMapFlat[K interface {
+func (r BaseRes) GetMapFlat[K interface {
 	comparable
 	RedisType
 }, V RedisType]() (map[K]V, error) {
@@ -194,7 +194,7 @@ func (r Result) GetMapFlat[K interface {
 }
 
 // GetT2 decodes one 2-field tuple and its presence flags.
-func (r Result) GetT2[R0, R1 RedisType]() (T2[R0, R1], [2]bool, error) {
+func (r BaseRes) GetT2[R0, R1 RedisType]() (T2[R0, R1], [2]bool, error) {
 	values, err := r.arrayReply()
 	if err != nil || len(values.offsets) == 0 {
 		return T2[R0, R1]{}, [2]bool{}, err
@@ -204,7 +204,7 @@ func (r Result) GetT2[R0, R1 RedisType]() (T2[R0, R1], [2]bool, error) {
 
 // MGetT2 decodes an RESP map or nested 2-field tuples in reply order.
 // Each returned tuple includes its field presence flags.
-func (r Result) MGetT2[R0, R1 RedisType]() ([]T2[T2[R0, R1], [2]bool], error) {
+func (r BaseRes) MGetT2[R0, R1 RedisType]() ([]T2[T2[R0, R1], [2]bool], error) {
 	rows, err := r.arrayReply()
 	if err != nil || len(rows.offsets) == 0 {
 		return nil, err
@@ -229,7 +229,7 @@ func (r Result) MGetT2[R0, R1 RedisType]() ([]T2[T2[R0, R1], [2]bool], error) {
 }
 
 // MGetT2Flat groups a flat reply into 2-field tuples with presence flags.
-func (r Result) MGetT2Flat[R0, R1 RedisType]() ([]T2[T2[R0, R1], [2]bool], error) {
+func (r BaseRes) MGetT2Flat[R0, R1 RedisType]() ([]T2[T2[R0, R1], [2]bool], error) {
 	values, err := r.flatArrayReply()
 	if err != nil || len(values.offsets) == 0 {
 		return nil, err
@@ -272,7 +272,7 @@ func getT2[R0, R1 RedisType](row ArrayView, convert0 dataConvFunc[R0], convert1 
 }
 
 // GetT3 decodes one 3-field tuple and its presence flags.
-func (r Result) GetT3[R0, R1, R2 RedisType]() (T3[R0, R1, R2], [3]bool, error) {
+func (r BaseRes) GetT3[R0, R1, R2 RedisType]() (T3[R0, R1, R2], [3]bool, error) {
 	values, err := r.arrayReply()
 	if err != nil || len(values.offsets) == 0 {
 		return T3[R0, R1, R2]{}, [3]bool{}, err
@@ -281,7 +281,7 @@ func (r Result) GetT3[R0, R1, R2 RedisType]() (T3[R0, R1, R2], [3]bool, error) {
 }
 
 // MGetT3 decodes nested 3-field tuples and their presence flags.
-func (r Result) MGetT3[R0, R1, R2 RedisType]() ([]T2[T3[R0, R1, R2], [3]bool], error) {
+func (r BaseRes) MGetT3[R0, R1, R2 RedisType]() ([]T2[T3[R0, R1, R2], [3]bool], error) {
 	values, err := r.arrayReply()
 	if err != nil || len(values.offsets) == 0 {
 		return nil, err
@@ -307,7 +307,7 @@ func (r Result) MGetT3[R0, R1, R2 RedisType]() ([]T2[T3[R0, R1, R2], [3]bool], e
 }
 
 // MGetT3Flat groups a flat reply into 3-field tuples with presence flags.
-func (r Result) MGetT3Flat[R0, R1, R2 RedisType]() ([]T2[T3[R0, R1, R2], [3]bool], error) {
+func (r BaseRes) MGetT3Flat[R0, R1, R2 RedisType]() ([]T2[T3[R0, R1, R2], [3]bool], error) {
 	values, err := r.flatArrayReply()
 	if err != nil || len(values.offsets) == 0 {
 		return nil, err
@@ -352,7 +352,7 @@ func getT3[R0, R1, R2 RedisType](row ArrayView, convert0 dataConvFunc[R0], conve
 }
 
 // GetT4 decodes one 4-field tuple and its presence flags.
-func (r Result) GetT4[R0, R1, R2, R3 RedisType]() (T4[R0, R1, R2, R3], [4]bool, error) {
+func (r BaseRes) GetT4[R0, R1, R2, R3 RedisType]() (T4[R0, R1, R2, R3], [4]bool, error) {
 	values, err := r.arrayReply()
 	if err != nil || len(values.offsets) == 0 {
 		return T4[R0, R1, R2, R3]{}, [4]bool{}, err
@@ -361,7 +361,7 @@ func (r Result) GetT4[R0, R1, R2, R3 RedisType]() (T4[R0, R1, R2, R3], [4]bool, 
 }
 
 // MGetT4 decodes nested 4-field tuples and their presence flags.
-func (r Result) MGetT4[R0, R1, R2, R3 RedisType]() ([]T2[T4[R0, R1, R2, R3], [4]bool], error) {
+func (r BaseRes) MGetT4[R0, R1, R2, R3 RedisType]() ([]T2[T4[R0, R1, R2, R3], [4]bool], error) {
 	values, err := r.arrayReply()
 	if err != nil || len(values.offsets) == 0 {
 		return nil, err
@@ -388,7 +388,7 @@ func (r Result) MGetT4[R0, R1, R2, R3 RedisType]() ([]T2[T4[R0, R1, R2, R3], [4]
 }
 
 // MGetT4Flat groups a flat reply into 4-field tuples with presence flags.
-func (r Result) MGetT4Flat[R0, R1, R2, R3 RedisType]() ([]T2[T4[R0, R1, R2, R3], [4]bool], error) {
+func (r BaseRes) MGetT4Flat[R0, R1, R2, R3 RedisType]() ([]T2[T4[R0, R1, R2, R3], [4]bool], error) {
 	values, err := r.flatArrayReply()
 	if err != nil || len(values.offsets) == 0 {
 		return nil, err
@@ -441,7 +441,7 @@ func getT4[R0, R1, R2, R3 RedisType](
 }
 
 // GetT5 decodes one 5-field tuple and its presence flags.
-func (r Result) GetT5[R0, R1, R2, R3, R4 RedisType]() (T5[R0, R1, R2, R3, R4], [5]bool, error) {
+func (r BaseRes) GetT5[R0, R1, R2, R3, R4 RedisType]() (T5[R0, R1, R2, R3, R4], [5]bool, error) {
 	values, err := r.arrayReply()
 	if err != nil || len(values.offsets) == 0 {
 		return T5[R0, R1, R2, R3, R4]{}, [5]bool{}, err
@@ -450,7 +450,7 @@ func (r Result) GetT5[R0, R1, R2, R3, R4 RedisType]() (T5[R0, R1, R2, R3, R4], [
 }
 
 // MGetT5 decodes nested 5-field tuples and their presence flags.
-func (r Result) MGetT5[R0, R1, R2, R3, R4 RedisType]() ([]T2[T5[R0, R1, R2, R3, R4], [5]bool], error) {
+func (r BaseRes) MGetT5[R0, R1, R2, R3, R4 RedisType]() ([]T2[T5[R0, R1, R2, R3, R4], [5]bool], error) {
 	values, err := r.arrayReply()
 	if err != nil || len(values.offsets) == 0 {
 		return nil, err
@@ -478,7 +478,7 @@ func (r Result) MGetT5[R0, R1, R2, R3, R4 RedisType]() ([]T2[T5[R0, R1, R2, R3, 
 }
 
 // MGetT5Flat groups a flat reply into 5-field tuples with presence flags.
-func (r Result) MGetT5Flat[R0, R1, R2, R3, R4 RedisType]() ([]T2[T5[R0, R1, R2, R3, R4], [5]bool], error) {
+func (r BaseRes) MGetT5Flat[R0, R1, R2, R3, R4 RedisType]() ([]T2[T5[R0, R1, R2, R3, R4], [5]bool], error) {
 	values, err := r.flatArrayReply()
 	if err != nil || len(values.offsets) == 0 {
 		return nil, err
@@ -535,7 +535,7 @@ func getT5[R0, R1, R2, R3, R4 RedisType](
 }
 
 // GetT6 decodes one 6-field tuple and its presence flags.
-func (r Result) GetT6[R0, R1, R2, R3, R4, R5 RedisType]() (T6[R0, R1, R2, R3, R4, R5], [6]bool, error) {
+func (r BaseRes) GetT6[R0, R1, R2, R3, R4, R5 RedisType]() (T6[R0, R1, R2, R3, R4, R5], [6]bool, error) {
 	values, err := r.arrayReply()
 	if err != nil || len(values.offsets) == 0 {
 		return T6[R0, R1, R2, R3, R4, R5]{}, [6]bool{}, err
@@ -544,7 +544,7 @@ func (r Result) GetT6[R0, R1, R2, R3, R4, R5 RedisType]() (T6[R0, R1, R2, R3, R4
 }
 
 // MGetT6 decodes nested 6-field tuples and their presence flags.
-func (r Result) MGetT6[R0, R1, R2, R3, R4, R5 RedisType]() ([]T2[T6[R0, R1, R2, R3, R4, R5], [6]bool], error) {
+func (r BaseRes) MGetT6[R0, R1, R2, R3, R4, R5 RedisType]() ([]T2[T6[R0, R1, R2, R3, R4, R5], [6]bool], error) {
 	values, err := r.arrayReply()
 	if err != nil || len(values.offsets) == 0 {
 		return nil, err
@@ -573,7 +573,7 @@ func (r Result) MGetT6[R0, R1, R2, R3, R4, R5 RedisType]() ([]T2[T6[R0, R1, R2, 
 }
 
 // MGetT6Flat groups a flat reply into 6-field tuples with presence flags.
-func (r Result) MGetT6Flat[R0, R1, R2, R3, R4, R5 RedisType]() ([]T2[T6[R0, R1, R2, R3, R4, R5], [6]bool], error) {
+func (r BaseRes) MGetT6Flat[R0, R1, R2, R3, R4, R5 RedisType]() ([]T2[T6[R0, R1, R2, R3, R4, R5], [6]bool], error) {
 	values, err := r.flatArrayReply()
 	if err != nil || len(values.offsets) == 0 {
 		return nil, err
@@ -633,7 +633,7 @@ func getT6[R0, R1, R2, R3, R4, R5 RedisType](
 }
 
 // GetT7 decodes one 7-field tuple and its presence flags.
-func (r Result) GetT7[R0, R1, R2, R3, R4, R5, R6 RedisType]() (T7[R0, R1, R2, R3, R4, R5, R6], [7]bool, error) {
+func (r BaseRes) GetT7[R0, R1, R2, R3, R4, R5, R6 RedisType]() (T7[R0, R1, R2, R3, R4, R5, R6], [7]bool, error) {
 	values, err := r.arrayReply()
 	if err != nil || len(values.offsets) == 0 {
 		return T7[R0, R1, R2, R3, R4, R5, R6]{}, [7]bool{}, err
@@ -642,7 +642,7 @@ func (r Result) GetT7[R0, R1, R2, R3, R4, R5, R6 RedisType]() (T7[R0, R1, R2, R3
 }
 
 // MGetT7 decodes nested 7-field tuples and their presence flags.
-func (r Result) MGetT7[R0, R1, R2, R3, R4, R5, R6 RedisType]() ([]T2[T7[R0, R1, R2, R3, R4, R5, R6], [7]bool], error) {
+func (r BaseRes) MGetT7[R0, R1, R2, R3, R4, R5, R6 RedisType]() ([]T2[T7[R0, R1, R2, R3, R4, R5, R6], [7]bool], error) {
 	values, err := r.arrayReply()
 	if err != nil || len(values.offsets) == 0 {
 		return nil, err
@@ -672,7 +672,7 @@ func (r Result) MGetT7[R0, R1, R2, R3, R4, R5, R6 RedisType]() ([]T2[T7[R0, R1, 
 }
 
 // MGetT7Flat groups a flat reply into 7-field tuples with presence flags.
-func (r Result) MGetT7Flat[R0, R1, R2, R3, R4, R5, R6 RedisType]() ([]T2[T7[R0, R1, R2, R3, R4, R5, R6], [7]bool], error) {
+func (r BaseRes) MGetT7Flat[R0, R1, R2, R3, R4, R5, R6 RedisType]() ([]T2[T7[R0, R1, R2, R3, R4, R5, R6], [7]bool], error) {
 	values, err := r.flatArrayReply()
 	if err != nil || len(values.offsets) == 0 {
 		return nil, err
@@ -735,7 +735,7 @@ func getT7[R0, R1, R2, R3, R4, R5, R6 RedisType](
 }
 
 // GetT8 decodes one 8-field tuple and its presence flags.
-func (r Result) GetT8[R0, R1, R2, R3, R4, R5, R6, R7 RedisType]() (T8[R0, R1, R2, R3, R4, R5, R6, R7], [8]bool, error) {
+func (r BaseRes) GetT8[R0, R1, R2, R3, R4, R5, R6, R7 RedisType]() (T8[R0, R1, R2, R3, R4, R5, R6, R7], [8]bool, error) {
 	values, err := r.arrayReply()
 	if err != nil || len(values.offsets) == 0 {
 		return T8[R0, R1, R2, R3, R4, R5, R6, R7]{}, [8]bool{}, err
@@ -744,7 +744,7 @@ func (r Result) GetT8[R0, R1, R2, R3, R4, R5, R6, R7 RedisType]() (T8[R0, R1, R2
 }
 
 // MGetT8 decodes nested 8-field tuples and their presence flags.
-func (r Result) MGetT8[R0, R1, R2, R3, R4, R5, R6, R7 RedisType]() ([]T2[T8[R0, R1, R2, R3, R4, R5, R6, R7], [8]bool], error) {
+func (r BaseRes) MGetT8[R0, R1, R2, R3, R4, R5, R6, R7 RedisType]() ([]T2[T8[R0, R1, R2, R3, R4, R5, R6, R7], [8]bool], error) {
 	values, err := r.arrayReply()
 	if err != nil || len(values.offsets) == 0 {
 		return nil, err
@@ -775,7 +775,7 @@ func (r Result) MGetT8[R0, R1, R2, R3, R4, R5, R6, R7 RedisType]() ([]T2[T8[R0, 
 }
 
 // MGetT8Flat groups a flat reply into 8-field tuples with presence flags.
-func (r Result) MGetT8Flat[R0, R1, R2, R3, R4, R5, R6, R7 RedisType]() ([]T2[T8[R0, R1, R2, R3, R4, R5, R6, R7], [8]bool], error) {
+func (r BaseRes) MGetT8Flat[R0, R1, R2, R3, R4, R5, R6, R7 RedisType]() ([]T2[T8[R0, R1, R2, R3, R4, R5, R6, R7], [8]bool], error) {
 	values, err := r.flatArrayReply()
 	if err != nil || len(values.offsets) == 0 {
 		return nil, err

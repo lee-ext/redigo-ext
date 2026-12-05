@@ -78,12 +78,12 @@ func (rc *retryConn) redirect(redirect *redirError, asking bool) error {
 	}
 
 	addr := redirectAddress(redirect.Addr, source)
-	var conn connWithContext
+	var conn connWithCtx
 	var err error
 	if readOnly {
-		conn, addr, err = cluster.getConnForSlot(redirect.NewSlot, c.forceDial, true)
+		conn, addr, err = cluster.getConnForSlot(baseCtx(), redirect.NewSlot, c.forceDial, true)
 	} else {
-		conn, err = cluster.getConnForAddr(addr, c.forceDial)
+		conn, err = cluster.getConnForAddr(baseCtx(), addr, c.forceDial)
 	}
 	if err != nil {
 		return err

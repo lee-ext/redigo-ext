@@ -19,24 +19,24 @@
 //
 // # Commands and pipelines
 //
-// QueryConn.Cmd executes a command and returns a Result. Convert its reply with
-// Get, MGet, GetMap, GetMapFlat, or a tuple method. Use Result.Err to check a
+// CmdConn.Cmd executes a command and returns a BaseRes. Convert its reply with
+// Get, MGet, GetMap, GetMapFlat, or a tuple method. Use BaseRes.Err to check a
 // write command's error.
 //
 //	value, present, err := conn.Cmd("GET", "user:42:name").Get[string]()
 //
-// Use QueryConn.Send and QueryConn.Flush to send a batch, followed by one
-// QueryConn.Receive call per reply. A connection supports one concurrent
+// Use CmdConn.Send and CmdConn.Flush to send a batch, followed by one
+// CmdConn.Receive call per reply. A connection supports one concurrent
 // receiver and one sender. Cmd and Close require exclusive use.
 //
 // # Pub/Sub and Streams
 //
 // GetPubSub and GetStream acquire dedicated connections from a Pool or Cluster.
-// Publish from a separate QueryConn. A blocking Stream read occupies its
+// Publish from a separate CmdConn. A blocking Stream read occupies its
 // connection until it returns.
 //
 // # Errors and metrics
 //
-// Redis errors are returned as Error. QueryConn.Err reports connection failures,
+// Redis errors are returned as Error. CmdConn.Err reports connection failures,
 // and Pool.Stats and Cluster.Stats report pool usage.
 package redix

@@ -139,7 +139,7 @@ func readRESPItems(reader *bufio.Reader, raw []byte, kind DataKind, count int, r
 }
 
 func parseRESPLength(payload []byte) (int, error) {
-	length, err := strconv.ParseUint(string(payload), 10, strconv.IntSize-1)
+	length, err := strconv.ParseUint(stringView(payload), 10, strconv.IntSize-1)
 	if err != nil {
 		return 0, protocolError("invalid length")
 	}

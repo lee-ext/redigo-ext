@@ -258,9 +258,12 @@ func (v Value) aggregate(kind DataKind) ([]byte, int, bool) {
 
 func dataItemCount(kind DataKind, header []byte) (int, error) {
 	allowStreamed := kind == KindArray || kind == KindMap || kind == KindSet
-	count, err := parseRESP3AggregateLength(header, allowStreamed)
-	if err != nil || count == resp3Streamed {
-		return count, err
+	if allowStreamed && stringView(header) == "?" {
+		return resp3Streamed, nil
+	}
+	count, err := parseRESPLength(header)
+	if err != nil {
+		return 0, err
 	}
 	if kind == KindMap || kind == KindAttributes {
 		if count > math.MaxInt/2 {

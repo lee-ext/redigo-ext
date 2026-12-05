@@ -45,21 +45,20 @@ func crc16XMODEM(key string) uint16 {
 // SplitBySlot groups keys by hash slot and returns groups in slot order.
 func SplitBySlot(keys ...string) [][]string {
 	var slots []int
-	m := make(map[int][]string)
-	for _, k := range keys {
-		slot := Slot(k)
-		_, ok := m[slot]
-		m[slot] = append(m[slot], k)
-
-		if !ok {
+	groups := make(map[int][]string)
+	for _, key := range keys {
+		slot := Slot(key)
+		group := groups[slot]
+		if group == nil {
 			slots = append(slots, slot)
 		}
+		groups[slot] = append(group, key)
 	}
 
 	slices.Sort(slots)
-	bySlot := make([][]string, 0, len(m))
-	for _, slot := range slots {
-		bySlot = append(bySlot, m[slot])
+	bySlot := make([][]string, len(slots))
+	for i, slot := range slots {
+		bySlot[i] = groups[slot]
 	}
 	return bySlot
 }

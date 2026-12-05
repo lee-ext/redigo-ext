@@ -68,7 +68,7 @@ func readRESP3Extra(reader *bufio.Reader, raw []byte, kind DataKind, payload []b
 			return nil, protocolError("invalid RESP3 boolean")
 		}
 	case KindFloat64:
-		if _, err := strconv.ParseFloat(string(payload), 64); err != nil {
+		if _, err := strconv.ParseFloat(stringView(payload), 64); err != nil {
 			return nil, protocolError("invalid RESP3 double")
 		}
 	case KindBigNum:
@@ -126,11 +126,4 @@ func readRESP3Chunks(reader *bufio.Reader, raw []byte) ([]byte, error) {
 			return nil, err
 		}
 	}
-}
-
-func parseRESP3AggregateLength(payload []byte, allowStreamed bool) (int, error) {
-	if allowStreamed && stringView(payload) == "?" {
-		return resp3Streamed, nil
-	}
-	return parseRESPLength(payload)
 }

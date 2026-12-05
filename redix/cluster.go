@@ -146,12 +146,11 @@ func (c *Cluster) getConnForAddr(addr string, forceDial bool) (connWithContext, 
 }
 
 func (c *Cluster) getFromPool(p *Pool) (connWithContext, error) {
-	ctx := baseCtx()
-	if c.PoolWaitTime > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, c.PoolWaitTime)
-		defer cancel()
+	if c.PoolWaitTime <= 0 {
+		return p.acquire(baseCtx())
 	}
+	ctx, cancel := context.WithTimeout(baseCtx(), c.PoolWaitTime)
+	defer cancel()
 	return p.acquire(ctx)
 }
 

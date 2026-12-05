@@ -46,7 +46,7 @@ func (PubSubMsg) PubSubKind() string { return "message" }
 
 // Get converts the message payload to T.
 func (m PubSubMsg) Get[T RedisType]() (T, error) {
-	return convFunc[T]()(m.Data)
+	return convFunc[T]()(bulkData(m.Data))
 }
 
 // Subscribe reports a subscription change and the remaining subscription count.
@@ -129,10 +129,10 @@ func (p PubSubConn) Receive() (PubSubEvent, error) {
 	return decodePubSubEvent(reply)
 }
 
-// ReceiveWithContext reads the next event as a PubSubMsg, Subscribe, or PubSubPong.
+// ReceiveWithCtx reads the next event as a PubSubMsg, Subscribe, or PubSubPong.
 // Canceling an in-flight receive closes the socket. Call Close to release
 // the connection or its pool slot.
-func (p PubSubConn) ReceiveWithContext(ctx context.Context) (PubSubEvent, error) {
+func (p PubSubConn) ReceiveWithCtx(ctx context.Context) (PubSubEvent, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -146,39 +146,71 @@ func (p PubSubConn) ReceiveWithContext(ctx context.Context) (PubSubEvent, error)
 	return decodePubSubEvent(reply)
 }
 
-func decodePubSubEvent(reply any) (PubSubEvent, error) {
-	fields, err := valuesReply(reply)
+func decodePubSubEvent(reply Value) (PubSubEvent, error) {
+	var fields ArrayView
+	var err error
+	if reply.Kind() == KindPush {
+		fields, err = reply.indexItems(KindPush)
+	} else {
+		fields, err = reply.AsArray()
+	}
 	if err != nil {
 		return nil, err
 	}
-	var kind string
-	fields, err = scanReply(fields, &kind)
+	kind, err := pubSubField[string](fields, 0)
 	if err != nil {
 		return nil, err
 	}
-	var event PubSubEvent
 	switch kind {
-	case "message", "smessage":
+	case "message", "smessage", "pmessage":
 		var message PubSubMsg
-		_, err = scanReply(fields, &message.Channel, &message.Data)
-		event = message
-	case "pmessage":
-		var message PubSubMsg
-		_, err = scanReply(fields, &message.Pattern, &message.Channel, &message.Data)
-		event = message
+		channelIndex := 1
+		if kind == "pmessage" {
+			message.Pattern, err = pubSubField[string](fields, 1)
+			if err != nil {
+				return nil, err
+			}
+			channelIndex++
+		}
+		message.Channel, err = pubSubField[string](fields, channelIndex)
+		if err != nil {
+			return nil, err
+		}
+		message.Data, err = pubSubField[[]byte](fields, channelIndex+1)
+		if err != nil {
+			return nil, err
+		}
+		return message, nil
 	case "subscribe", "psubscribe", "ssubscribe", "unsubscribe", "punsubscribe", "sunsubscribe":
-		subscription := Subscribe{Action: kind}
-		_, err = scanReply(fields, &subscription.Channel, &subscription.Count)
-		event = subscription
+		channel, err := pubSubField[string](fields, 1)
+		if err != nil {
+			return nil, err
+		}
+		count, err := pubSubField[int64](fields, 2)
+		if err != nil {
+			return nil, err
+		}
+		return Subscribe{Action: kind, Channel: channel, Count: int(count)}, nil
 	case "pong":
-		var pong PubSubPong
-		_, err = scanReply(fields, &pong.Data)
-		event = pong
+		data, err := pubSubField[string](fields, 1)
+		if err != nil {
+			return nil, err
+		}
+		return PubSubPong{Data: data}, nil
 	default:
 		return nil, fmt.Errorf("redigox: unknown pubsub event %q", kind)
 	}
-	if err != nil {
-		return nil, err
+}
+
+func pubSubField[T RedisType](fields ArrayView, index int) (T, error) {
+	var zero T
+	field, ok := fields.Get(index)
+	if !ok {
+		return zero, fmt.Errorf("redigox: missing pubsub field %d", index)
 	}
-	return event, nil
+	value, err := convFunc[T]()(field)
+	if err == ErrNil {
+		return zero, nil
+	}
+	return value, err
 }

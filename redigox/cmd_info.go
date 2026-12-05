@@ -19,11 +19,11 @@ import (
 )
 
 const (
-	connectionWatchState = 1 << iota
-	connectionMultiState
-	connectionSubscribeState
-	connectionMonitorState
-	connectionShardSubscribeState
+	connWatchState = 1 << iota
+	connMultiState
+	connSubscribeState
+	connMonitorState
+	connShardSubscribeState
 )
 
 type commandInfo struct {
@@ -32,15 +32,15 @@ type commandInfo struct {
 }
 
 var commandInfos = map[string]commandInfo{
-	"WATCH":      {Set: connectionWatchState},
-	"UNWATCH":    {Clear: connectionWatchState},
-	"MULTI":      {Set: connectionMultiState},
-	"EXEC":       {Clear: connectionWatchState | connectionMultiState},
-	"DISCARD":    {Clear: connectionWatchState | connectionMultiState},
-	"PSUBSCRIBE": {Set: connectionSubscribeState},
-	"SUBSCRIBE":  {Set: connectionSubscribeState},
-	"SSUBSCRIBE": {Set: connectionShardSubscribeState},
-	"MONITOR":    {Set: connectionMonitorState},
+	"WATCH":      {Set: connWatchState},
+	"UNWATCH":    {Clear: connWatchState},
+	"MULTI":      {Set: connMultiState},
+	"EXEC":       {Clear: connWatchState | connMultiState},
+	"DISCARD":    {Clear: connWatchState | connMultiState},
+	"PSUBSCRIBE": {Set: connSubscribeState},
+	"SUBSCRIBE":  {Set: connSubscribeState},
+	"SSUBSCRIBE": {Set: connShardSubscribeState},
+	"MONITOR":    {Set: connMonitorState},
 }
 
 func init() {

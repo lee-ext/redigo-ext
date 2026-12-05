@@ -20,7 +20,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/url"
 	"regexp"
@@ -58,7 +57,16 @@ type DialOption struct {
 	f func(*dialOptions)
 }
 
+// Protocol is the Redis wire protocol version.
+type Protocol uint8
+
+const (
+	RESP2 Protocol = 2
+	RESP3 Protocol = 3
+)
+
 type dialOptions struct {
+	protocol            Protocol
 	readTimeout         time.Duration
 	writeTimeout        time.Duration
 	tlsHandshakeTimeout time.Duration
@@ -71,6 +79,14 @@ type dialOptions struct {
 	useTLS              bool
 	skipVerify          bool
 	tlsConfig           *tls.Config
+}
+
+// DialProtocol selects the protocol version. The default is RESP2.
+// Selecting RESP3 returns a dialing error until RESP3 is enabled on connections.
+func DialProtocol(protocol Protocol) DialOption {
+	return DialOption{func(do *dialOptions) {
+		do.protocol = protocol
+	}}
 }
 
 // DialTLSHandshakeTimeout specifies the maximum amount of time waiting to
@@ -212,6 +228,7 @@ func DialContext(ctx context.Context, network, address string, options ...DialOp
 
 func dialContext(ctx context.Context, network, address string, options ...DialOption) (connWithContext, error) {
 	do := dialOptions{
+		protocol: RESP2,
 		dialer: &net.Dialer{
 			Timeout:   time.Second * 30,
 			KeepAlive: time.Minute * 5,
@@ -220,6 +237,13 @@ func dialContext(ctx context.Context, network, address string, options ...DialOp
 	}
 	for _, option := range options {
 		option.f(&do)
+	}
+	switch do.protocol {
+	case RESP2:
+	case RESP3:
+		return nil, errors.New("redigox: RESP3 connections are not enabled")
+	default:
+		return nil, fmt.Errorf("redigox: invalid RESP version %d", do.protocol)
 	}
 	if do.dialContext == nil {
 		do.dialContext = do.dialer.DialContext
@@ -515,153 +539,6 @@ func (c *conn) writeArg(arg any, argumentTypeOK bool) (err error) {
 	return c.writeBytes(fmt.Append(nil, arg))
 }
 
-type protocolError string
-
-func (pe protocolError) Error() string {
-	return fmt.Sprintf("redigox: %s (possible server error or unsupported concurrent read by application)", string(pe))
-}
-
-// readLine reads a line of input from the RESP stream.
-func (c *conn) readLine() ([]byte, error) {
-	// To avoid allocations, attempt to read the line using ReadSlice. This
-	// call typically succeeds. The known case where the call fails is when
-	// reading the output from the MONITOR command.
-	p, err := c.br.ReadSlice('\n')
-	if err == bufio.ErrBufferFull {
-		// The line does not fit in the bufio.Reader's buffer. Fall back to
-		// allocating a buffer for the line.
-		buf := append([]byte{}, p...)
-		for err == bufio.ErrBufferFull {
-			p, err = c.br.ReadSlice('\n')
-			buf = append(buf, p...)
-		}
-		p = buf
-	}
-	if err != nil {
-		return nil, err
-	}
-	i := len(p) - 2
-	if i < 0 || p[i] != '\r' {
-		return nil, protocolError("bad response line terminator")
-	}
-	return p[:i], nil
-}
-
-// parseLen parses bulk string and array lengths.
-func parseLen(p []byte) (int, error) {
-	if len(p) == 0 {
-		return -1, protocolError("malformed length")
-	}
-
-	if p[0] == '-' && len(p) == 2 && p[1] == '1' {
-		// handle $-1 and $-1 null replies.
-		return -1, nil
-	}
-
-	var n int
-	for _, b := range p {
-		n *= 10
-		if b < '0' || b > '9' {
-			return -1, protocolError("illegal bytes in length")
-		}
-		n += int(b - '0')
-	}
-
-	return n, nil
-}
-
-// parseInt parses an integer reply.
-func parseInt(p []byte) (any, error) {
-	if len(p) == 0 {
-		return 0, protocolError("malformed integer")
-	}
-
-	var negate bool
-	if p[0] == '-' {
-		negate = true
-		p = p[1:]
-		if len(p) == 0 {
-			return 0, protocolError("malformed integer")
-		}
-	}
-
-	var n int64
-	for _, b := range p {
-		n *= 10
-		if b < '0' || b > '9' {
-			return 0, protocolError("illegal bytes in length")
-		}
-		n += int64(b - '0')
-	}
-
-	if negate {
-		n = -n
-	}
-	return n, nil
-}
-
-var (
-	okReply   any = "OK"
-	pongReply any = "PONG"
-)
-
-func (c *conn) readReply() (any, error) {
-	line, err := c.readLine()
-	if err != nil {
-		return nil, err
-	}
-	if len(line) == 0 {
-		return nil, protocolError("short response line")
-	}
-	switch line[0] {
-	case '+':
-		switch string(line[1:]) {
-		case "OK":
-			// Avoid allocation for frequent "+OK" response.
-			return okReply, nil
-		case "PONG":
-			// Avoid allocation in PING command benchmarks :)
-			return pongReply, nil
-		default:
-			return string(line[1:]), nil
-		}
-	case '-':
-		return Error(line[1:]), nil
-	case ':':
-		return parseInt(line[1:])
-	case '$':
-		n, err := parseLen(line[1:])
-		if n < 0 || err != nil {
-			return nil, err
-		}
-		p := make([]byte, n)
-		_, err = io.ReadFull(c.br, p)
-		if err != nil {
-			return nil, err
-		}
-		if line, err := c.readLine(); err != nil {
-			return nil, err
-		} else if len(line) != 0 {
-			return nil, protocolError("bad bulk string format")
-		}
-		return p, nil
-	case '*':
-		n, err := parseLen(line[1:])
-		if n < 0 || err != nil {
-			return nil, err
-		}
-		r := make([]any, n)
-		for i := range r {
-			r[i], err = c.readReply()
-			if err != nil {
-				return nil, err
-			}
-		}
-		return r, nil
-	}
-	return nil, protocolError("unexpected response line")
-}
-
 func (c *conn) Send(cmd string, args ...any) error {
 	c.mu.Lock()
 	c.pending += 1
@@ -689,18 +566,18 @@ func (c *conn) Flush() error {
 	return nil
 }
 
-func (c *conn) Receive() (any, error) {
+func (c *conn) Receive() (Value, error) {
 	return c.receiveWithReadTimeout(c.readTimeout)
 }
 
-func (c *conn) ReceiveContext(ctx context.Context) (any, error) {
+func (c *conn) ReceiveContext(ctx context.Context) (Value, error) {
 	var realTimeout time.Duration
 	if dl, ok := ctx.Deadline(); ok {
 		timeout := time.Until(dl)
 		if timeout >= c.readTimeout && c.readTimeout != 0 {
 			realTimeout = c.readTimeout
 		} else if timeout <= 0 {
-			return nil, c.fatal(context.DeadlineExceeded)
+			return Value{}, c.fatal(context.DeadlineExceeded)
 		} else {
 			realTimeout = timeout
 		}
@@ -708,7 +585,7 @@ func (c *conn) ReceiveContext(ctx context.Context) (any, error) {
 		realTimeout = c.readTimeout
 	}
 	endch := make(chan struct{})
-	var r any
+	var r Value
 	var e error
 	go func() {
 		defer close(endch)
@@ -717,23 +594,23 @@ func (c *conn) ReceiveContext(ctx context.Context) (any, error) {
 	}()
 	select {
 	case <-ctx.Done():
-		return nil, c.fatal(ctx.Err())
+		return Value{}, c.fatal(ctx.Err())
 	case <-endch:
 		return r, e
 	}
 }
 
-func (c *conn) receiveWithReadTimeout(timeout time.Duration) (reply any, err error) {
+func (c *conn) receiveWithReadTimeout(timeout time.Duration) (reply Value, err error) {
 	var deadline time.Time
 	if timeout != 0 {
 		deadline = time.Now().Add(timeout)
 	}
 	if err := c.conn.SetReadDeadline(deadline); err != nil {
-		return nil, c.fatal(err)
+		return Value{}, c.fatal(err)
 	}
 
-	if reply, err = c.readReply(); err != nil {
-		return nil, c.fatal(err)
+	if reply, err = readRESP2(c.br); err != nil {
+		return Value{}, c.fatal(err)
 	}
 	// When using pub/sub, the number of receives can be greater than the
 	// number of sends. To enable normal use of the connection after
@@ -747,24 +624,24 @@ func (c *conn) receiveWithReadTimeout(timeout time.Duration) (reply any, err err
 		c.pending -= 1
 	}
 	c.mu.Unlock()
-	if err, ok := reply.(Error); ok {
-		return nil, err
+	if err := reply.serverError(); err != nil {
+		return Value{}, err
 	}
 	return
 }
 
-func (c *conn) Do(cmd string, args ...any) (any, error) {
-	return c.doWithReadTimeout(c.readTimeout, cmd, args...)
+func (c *conn) Do(cmd string, args ...any) (Value, error) {
+	return c.do(c.readTimeout, cmd, args...)
 }
 
-func (c *conn) DoContext(ctx context.Context, cmd string, args ...any) (any, error) {
+func (c *conn) DoContext(ctx context.Context, cmd string, args ...any) (Value, error) {
 	var realTimeout time.Duration
 	if dl, ok := ctx.Deadline(); ok {
 		timeout := time.Until(dl)
 		if timeout >= c.readTimeout && c.readTimeout != 0 {
 			realTimeout = c.readTimeout
 		} else if timeout <= 0 {
-			return nil, c.fatal(context.DeadlineExceeded)
+			return Value{}, c.fatal(context.DeadlineExceeded)
 		} else {
 			realTimeout = timeout
 		}
@@ -772,45 +649,45 @@ func (c *conn) DoContext(ctx context.Context, cmd string, args ...any) (any, err
 		realTimeout = c.readTimeout
 	}
 	endch := make(chan struct{})
-	var r any
+	var r Value
 	var e error
 	go func() {
 		defer close(endch)
 
-		r, e = c.doWithReadTimeout(realTimeout, cmd, args...)
+		r, e = c.do(realTimeout, cmd, args...)
 	}()
 	select {
 	case <-ctx.Done():
-		return nil, c.fatal(ctx.Err())
+		return Value{}, c.fatal(ctx.Err())
 	case <-endch:
 		return r, e
 	}
 }
 
-func (c *conn) doWithReadTimeout(readTimeout time.Duration, cmd string, args ...any) (any, error) {
+func (c *conn) do(readTimeout time.Duration, cmd string, args ...any) (Value, error) {
 	c.mu.Lock()
 	pending := c.pending
 	c.pending = 0
 	c.mu.Unlock()
 
 	if cmd == "" && pending == 0 {
-		return nil, nil
+		return nullData, nil
 	}
 
 	if c.writeTimeout != 0 {
 		if err := c.conn.SetWriteDeadline(time.Now().Add(c.writeTimeout)); err != nil {
-			return nil, c.fatal(err)
+			return Value{}, c.fatal(err)
 		}
 	}
 
 	if cmd != "" {
 		if err := c.writeCommand(cmd, args); err != nil {
-			return nil, c.fatal(err)
+			return Value{}, c.fatal(err)
 		}
 	}
 
 	if err := c.bw.Flush(); err != nil {
-		return nil, c.fatal(err)
+		return Value{}, c.fatal(err)
 	}
 
 	var deadline time.Time
@@ -818,29 +695,30 @@ func (c *conn) doWithReadTimeout(readTimeout time.Duration, cmd string, args ...
 		deadline = time.Now().Add(readTimeout)
 	}
 	if err := c.conn.SetReadDeadline(deadline); err != nil {
-		return nil, c.fatal(err)
+		return Value{}, c.fatal(err)
 	}
 
 	if cmd == "" {
-		reply := make([]any, pending)
-		for i := range reply {
-			r, e := c.readReply()
-			if e != nil {
-				return nil, c.fatal(e)
+		raw := strconv.AppendInt([]byte{'*'}, int64(pending), 10)
+		raw = append(raw, respCRLF...)
+		for range pending {
+			var err error
+			raw, err = readRESPFrame(c.br, raw, false, 0)
+			if err != nil {
+				return Value{}, c.fatal(err)
 			}
-			reply[i] = r
 		}
-		return reply, nil
+		return Value{raw: raw}, nil
 	}
 
 	var err error
-	var reply any
+	var reply Value
 	for i := 0; i <= pending; i++ {
 		var e error
-		if reply, e = c.readReply(); e != nil {
-			return nil, c.fatal(e)
+		if reply, e = readRESP2(c.br); e != nil {
+			return Value{}, c.fatal(e)
 		}
-		if e, ok := reply.(Error); ok && err == nil {
+		if e := reply.serverError(); e != nil && err == nil {
 			err = e
 		}
 	}

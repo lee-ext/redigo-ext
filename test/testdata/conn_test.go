@@ -288,7 +288,7 @@ var readTests = []struct {
 func TestRead(t *testing.T) {
 	for _, tt := range readTests {
 		c, _ := dial("", "", dialTestConn(tt.reply, nil))
-		actual, err := c.Receive()
+		actual, err := decodedTestReply(c.Receive())
 		if tt.expected == errorSentinel {
 			if err == nil {
 				t.Errorf("Receive(%q) did not return expected error", tt.reply)
@@ -321,7 +321,7 @@ func TestReadString(t *testing.T) {
 	for _, r := range testRanges {
 		for i := r[0]; i < r[1]; i++ {
 			c, _ := dial("", "", dialTestConn("+"+s[:i]+"\r\n", nil))
-			actual, err := c.Receive()
+			actual, err := decodedTestReply(c.Receive())
 			if err != nil || actual != s[:i] {
 				t.Fatalf("Receive(string len %d) -> err=%v, equal=%v", i, err, actual != s[:i])
 			}
@@ -398,7 +398,7 @@ func TestDoCommands(t *testing.T) {
 	defer c.Close()
 
 	for _, cmd := range testCommands {
-		actual, err := c.Do(cmd.args[0].(string), cmd.args[1:]...)
+		actual, err := decodedTestReply(c.Do(cmd.args[0].(string), cmd.args[1:]...))
 		if err != nil {
 			t.Errorf("Do(%v) returned error %v", cmd.args, err)
 			continue
@@ -425,7 +425,7 @@ func TestPipelineCommands(t *testing.T) {
 		t.Errorf("Flush() returned error %v", err)
 	}
 	for _, cmd := range testCommands {
-		actual, err := c.Receive()
+		actual, err := decodedTestReply(c.Receive())
 		if err != nil {
 			t.Fatalf("Receive(%v) returned error %v", cmd.args, err)
 		}
@@ -755,7 +755,7 @@ func checkPingPong(t *testing.T, buf *bytes.Buffer, c connWithContext) {
 	if actual != expected {
 		t.Errorf("commands = %q, want %q", actual, expected)
 	}
-	if resp != "PONG" {
+	if testReplyValue(resp) != "PONG" {
 		t.Errorf("resp = %v, want %v", resp, "PONG")
 	}
 }
@@ -1137,9 +1137,9 @@ func TestReadDeadline(t *testing.T) {
 				} else {
 					ctx, cancel := context.WithTimeout(t.Context(), tc.ctxTimeout)
 					if receive {
-						result = conn.ReceiveWithContext(ctx)
+						result = conn.ReceiveWithCtx(ctx)
 					} else {
-						result = conn.CmdWithContext(ctx, "PING")
+						result = conn.CmdWithCtx(ctx, "PING")
 					}
 					cancel()
 				}

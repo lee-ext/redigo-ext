@@ -59,10 +59,10 @@ func (s *Script) Hash() string {
 // It tries EVALSHA first and falls back to EVAL on a NOSCRIPT reply.
 func (q QueryConn) Eval(script *Script, keysAndArgs ...any) Result {
 	if q.c == nil {
-		return Result{value: errNoConn}
+		return Result{err: errNoConn}
 	}
 	if script == nil {
-		return Result{value: errNilScript}
+		return Result{err: errNilScript}
 	}
 	reply, err := q.c.Do("EVALSHA", script.args(script.hash, keysAndArgs)...)
 	if err != nil && strings.HasPrefix(err.Error(), "NOSCRIPT ") {
@@ -71,23 +71,23 @@ func (q QueryConn) Eval(script *Script, keysAndArgs ...any) Result {
 	return receivedResult(reply, err)
 }
 
-// EvalWithContext is like Eval with cancellation.
-func (q QueryConn) EvalWithContext(ctx context.Context, script *Script, keysAndArgs ...any) Result {
+// EvalWithCtx is like Eval with cancellation.
+func (q QueryConn) EvalWithCtx(ctx context.Context, script *Script, keysAndArgs ...any) Result {
 	if q.c == nil {
-		return Result{value: errNoConn}
+		return Result{err: errNoConn}
 	}
 	if script == nil {
-		return Result{value: errNilScript}
+		return Result{err: errNilScript}
 	}
 	if err := ctx.Err(); err != nil {
-		return Result{value: err}
+		return Result{err: err}
 	}
 	reply, err := q.c.DoContext(ctx, "EVALSHA", script.args(script.hash, keysAndArgs)...)
 	if err == nil || !strings.HasPrefix(err.Error(), "NOSCRIPT ") {
 		return receivedResult(reply, err)
 	}
 	if err := ctx.Err(); err != nil {
-		return Result{value: err}
+		return Result{err: err}
 	}
 	return receivedResult(q.c.DoContext(ctx, "EVAL", script.args(script.src, keysAndArgs)...))
 }

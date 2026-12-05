@@ -22,17 +22,17 @@ import (
 
 type contextDeadTestConn int
 
-func (cc contextDeadTestConn) Do(string, ...any) (any, error) {
-	return -1, nil
+func (cc contextDeadTestConn) Do(string, ...any) (Value, error) {
+	return testData(int64(-1)), nil
 }
-func (cc contextDeadTestConn) DoContext(ctx context.Context, cmd string, args ...any) (any, error) {
-	return 1, nil
+func (cc contextDeadTestConn) DoContext(ctx context.Context, cmd string, args ...any) (Value, error) {
+	return testData(int64(1)), nil
 }
-func (cc contextDeadTestConn) Receive() (any, error) {
-	return -1, nil
+func (cc contextDeadTestConn) Receive() (Value, error) {
+	return testData(int64(-1)), nil
 }
-func (cc contextDeadTestConn) ReceiveContext(ctx context.Context) (any, error) {
-	return 1, nil
+func (cc contextDeadTestConn) ReceiveContext(ctx context.Context) (Value, error) {
+	return testData(int64(1)), nil
 }
 func (cc contextDeadTestConn) Send(string, ...any) error { return nil }
 func (cc contextDeadTestConn) Err() error                { return nil }
@@ -41,21 +41,21 @@ func (cc contextDeadTestConn) Flush() error              { return nil }
 
 func testcontext(t *testing.T, c connWithContext) {
 	r, e := c.Do("PING")
-	if r != -1 || e != nil {
+	if testReplyValue(r) != int64(-1) || e != nil {
 		t.Errorf("Do() = %v, %v, want %v, %v", r, e, -1, nil)
 	}
 	ctx, f := context.WithTimeout(context.Background(), time.Minute)
 	defer f()
 	r, e = c.DoContext(ctx, "PING")
-	if r != 1 || e != nil {
+	if testReplyValue(r) != int64(1) || e != nil {
 		t.Errorf("DoContext() = %v, %v, want %v, %v", r, e, 1, nil)
 	}
 	r, e = c.Receive()
-	if r != -1 || e != nil {
+	if testReplyValue(r) != int64(-1) || e != nil {
 		t.Errorf("Receive() = %v, %v, want %v, %v", r, e, -1, nil)
 	}
 	r, e = c.ReceiveContext(ctx)
-	if r != 1 || e != nil {
+	if testReplyValue(r) != int64(1) || e != nil {
 		t.Errorf("ReceiveContext() = %v, %v, want %v, %v", r, e, 1, nil)
 	}
 }

@@ -190,9 +190,9 @@ func setupClusterNode(t testing.TB, port string, start, count int) {
 	require.NoError(t, err, "Dial to cluster node")
 	defer func() { _ = conn.Close() }()
 
-	args := Args{"ADDSLOTS"}
+	args := []any{"ADDSLOTS"}
 	for i := start; i < start+count; i++ {
-		args = args.Add(i)
+		args = append(args, i)
 	}
 
 	_, err = conn.Do("CLUSTER", args...)

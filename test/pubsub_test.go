@@ -25,7 +25,7 @@ func TestPubSub(t *testing.T) {
 	defer cancel()
 	receive := func(want redigox.PubSubEvent) {
 		t.Helper()
-		event, err := sub.ReceiveWithContext(ctx)
+		event, err := sub.ReceiveWithCtx(ctx)
 		require.NoError(t, err)
 		require.Equal(t, want, event)
 		require.Equal(t, want.PubSubKind(), event.PubSubKind())
@@ -55,7 +55,7 @@ func TestPubSub(t *testing.T) {
 
 	patternPayload := []byte("created")
 	publish(patternChannel, patternPayload, 1)
-	msg, err = sub.ReceiveWithContext(ctx)
+	msg, err = sub.ReceiveWithCtx(ctx)
 	require.NoError(t, err)
 	require.Equal(t, redigox.PubSubMsg{Channel: patternChannel, Pattern: pattern, Data: patternPayload}, msg)
 	require.Equal(t, "message", msg.PubSubKind())

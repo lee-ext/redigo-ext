@@ -576,3 +576,296 @@ func LatencyHistories(result any) ([]LatencyHistory, error) {
 	return latencyHistories, nil
 }
 */
+
+/*
+Legacy: decoded-any reply wrappers retired when the RESP readers moved to Data.
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"math/big"
+	"strconv"
+	"strings"
+)
+
+// ErrNil indicates that a reply value is nil.
+var ErrNil = errors.New("redigox: nil returned")
+
+// dataReply re-encodes replies from the existing connection decoder on demand.
+// A reply already held as Data can be used directly.
+func dataReply(reply any) (Data, error) {
+	switch reply := reply.(type) {
+	case nil:
+		return Data{}, ErrNil
+	case Error:
+		return Data{}, reply
+	case Data:
+		kind := reply.Kind()
+		if kind == KindNull || kind == KindInvalid || kind == KindSimpleErr || kind == KindBulkErr {
+			return Data{}, reply.convErr(kind, "Data")
+		}
+		return reply, nil
+	}
+	raw, err := appendDataReply(nil, reply, 0)
+	if err != nil {
+		return Data{}, err
+	}
+	return Data{raw: raw}, nil
+}
+
+func appendDataReply(raw []byte, reply any, depth int) ([]byte, error) {
+	if depth > maxRESPDepth {
+		return nil, protocolError("reply nesting is too deep")
+	}
+	switch reply := reply.(type) {
+	case nil:
+		return append(raw, "_\r\n"...), nil
+	case string:
+		if strings.ContainsAny(reply, "\r\n") {
+			return appendDataBlob(raw, KindBulkStr, []byte(reply)), nil
+		}
+		raw = append(raw, '+')
+		raw = append(raw, reply...)
+		return append(raw, '\r', '\n'), nil
+	case Error:
+		if strings.ContainsAny(string(reply), "\r\n") {
+			return appendDataBlob(raw, KindBulkErr, []byte(reply)), nil
+		}
+		raw = append(raw, '-')
+		raw = append(raw, reply...)
+		return append(raw, '\r', '\n'), nil
+	case []byte:
+		return appendDataBlob(raw, KindBulkStr, reply), nil
+	case int64:
+		raw = strconv.AppendInt(append(raw, ':'), reply, 10)
+		return append(raw, '\r', '\n'), nil
+	case float64:
+		switch {
+		case math.IsInf(reply, 1):
+			return append(raw, ",inf\r\n"...), nil
+		case math.IsInf(reply, -1):
+			return append(raw, ",-inf\r\n"...), nil
+		case math.IsNaN(reply):
+			return append(raw, ",nan\r\n"...), nil
+		}
+		raw = strconv.AppendFloat(append(raw, ','), reply, 'g', -1, 64)
+		return append(raw, '\r', '\n'), nil
+	case bool:
+		if reply {
+			return append(raw, "#t\r\n"...), nil
+		}
+		return append(raw, "#f\r\n"...), nil
+	case *big.Int:
+		if reply != nil {
+			raw = reply.Append(append(raw, '('), 10)
+			return append(raw, '\r', '\n'), nil
+		}
+	case []any:
+		return appendDataItems(raw, KindArray, len(reply), reply, depth)
+	case resp3Set:
+		return appendDataItems(raw, KindSet, len(reply), reply, depth)
+	case resp3Push:
+		return appendDataItems(raw, KindPush, len(reply), reply, depth)
+	case resp3Attributed:
+		if len(reply.Attributes)%2 != 0 {
+			return nil, protocolError("RESP attributes have an unmatched key")
+		}
+		raw, err := appendDataItems(raw, KindAttributes, len(reply.Attributes)/2, reply.Attributes, depth)
+		if err != nil {
+			return nil, err
+		}
+		return appendDataReply(raw, reply.Value, depth+1)
+	case resp3Verbatim:
+		if len(reply.Format) != 3 {
+			return nil, protocolError("invalid RESP verbatim string")
+		}
+		raw = appendDataHeader(raw, KindVerbatimStr, len(reply.Data)+4)
+		raw = append(append(raw, reply.Format...), ':')
+		return append(append(raw, reply.Data...), '\r', '\n'), nil
+	case Data:
+		if reply.Kind() != KindInvalid {
+			return append(raw, reply.raw...), nil
+		}
+	}
+	return nil, fmt.Errorf("redigox: cannot convert reply type %T to Data", reply)
+}
+
+func appendDataItems(raw []byte, kind DataKind, count int, items []any, depth int) ([]byte, error) {
+	raw = appendDataHeader(raw, kind, count)
+	for _, item := range items {
+		var err error
+		raw, err = appendDataReply(raw, item, depth+1)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return raw, nil
+}
+
+func appendDataBlob(raw []byte, kind DataKind, payload []byte) []byte {
+	raw = appendDataHeader(raw, kind, len(payload))
+	return append(append(raw, payload...), '\r', '\n')
+}
+
+func appendDataHeader(raw []byte, kind DataKind, length int) []byte {
+	raw = strconv.AppendInt(append(raw, byte(kind)), int64(length), 10)
+	return append(raw, '\r', '\n')
+}
+
+// int32Reply converts an integer reply, returning strconv.ErrRange outside the int32 range.
+func int32Reply(reply any) (int32, error) {
+	value, err := int64Reply(reply)
+	if err != nil {
+		return 0, err
+	}
+	if value < math.MinInt32 || value > math.MaxInt32 {
+		return 0, strconv.ErrRange
+	}
+	return int32(value), nil
+}
+
+// int64Reply converts a command reply to an int64 as follows:
+//
+//	Reply type    Result
+//	integer       reply, nil
+//	bulk string   parsed reply, nil
+//	Data          reply.ToInt64()
+//	nil           0, ErrNil
+//	other         0, error
+func int64Reply(reply any) (int64, error) {
+	switch reply := reply.(type) {
+	case int64:
+		return reply, nil
+	case Data:
+		return reply.ToInt64()
+	case []byte:
+		n, err := strconv.ParseInt(string(reply), 10, 64)
+		return n, err
+	case nil:
+		return 0, ErrNil
+	case Error:
+		return 0, reply
+	}
+	return 0, fmt.Errorf("redigox: unexpected type for Int64, got type %T", reply)
+}
+
+// float64Reply converts a command reply to a float64 as follows:
+//
+//	Reply type    Result
+//	double        reply, nil
+//	bulk string   parsed reply, nil
+//	Data          reply.ToFloat64()
+//	nil           0, ErrNil
+//	other         0, error
+func float64Reply(reply any) (float64, error) {
+	switch reply := reply.(type) {
+	case float64:
+		return reply, nil
+	case Data:
+		return reply.ToFloat64()
+	case []byte:
+		n, err := strconv.ParseFloat(string(reply), 64)
+		return n, err
+	case nil:
+		return 0, ErrNil
+	case Error:
+		return 0, reply
+	}
+	return 0, fmt.Errorf("redigox: unexpected type for Float64, got type %T", reply)
+}
+
+// stringReply converts a command reply to a string as follows:
+//
+//	Reply type      Result
+//	bulk string     string(reply), nil
+//	simple string   reply, nil
+//	Data            reply.ToString()
+//	nil             "",  ErrNil
+//	other           "",  error
+func stringReply(reply any) (string, error) {
+	switch reply := reply.(type) {
+	case Data:
+		return reply.ToString()
+	case []byte:
+		return string(reply), nil
+	case string:
+		return reply, nil
+	case nil:
+		return "", ErrNil
+	case Error:
+		return "", reply
+	}
+	return "", fmt.Errorf("redigox: unexpected type for String, got type %T", reply)
+}
+
+// bytesReply converts a command reply to a byte slice as follows:
+//
+//	Reply type      Result
+//	bulk string     reply, nil
+//	simple string   []byte(reply), nil
+//	Data            reply.ToBytes()
+//	nil             nil, ErrNil
+//	other           nil, error
+func bytesReply(reply any) ([]byte, error) {
+	switch reply := reply.(type) {
+	case Data:
+		return reply.ToBytes()
+	case []byte:
+		return reply, nil
+	case string:
+		return []byte(reply), nil
+	case nil:
+		return nil, ErrNil
+	case Error:
+		return nil, reply
+	}
+	return nil, fmt.Errorf("redigox: unexpected type for Bytes, got type %T", reply)
+}
+
+// boolReply converts a command reply to a bool as follows:
+//
+//	Reply type      Result
+//	boolean         reply, nil
+//	integer         value != 0, nil
+//	bulk string     strconv.ParseBool(reply)
+//	Data            reply.ToBool()
+//	nil             false, ErrNil
+//	other           false, error
+func boolReply(reply any) (bool, error) {
+	switch reply := reply.(type) {
+	case bool:
+		return reply, nil
+	case Data:
+		return reply.ToBool()
+	case int64:
+		return reply != 0, nil
+	case []byte:
+		return strconv.ParseBool(string(reply))
+	case nil:
+		return false, ErrNil
+	case Error:
+		return false, reply
+	}
+	return false, fmt.Errorf("redigox: unexpected type for Bool, got type %T", reply)
+}
+
+// valuesReply converts a command reply to a slice of reply values as follows:
+//
+//	Reply type      Result
+//	array           reply, nil
+//	nil             nil, ErrNil
+//	other           nil, error
+func valuesReply(reply any) ([]any, error) {
+	switch reply := reply.(type) {
+	case []any:
+		return reply, nil
+	case nil:
+		return nil, ErrNil
+	case Error:
+		return nil, reply
+	}
+	return nil, fmt.Errorf("redigox: unexpected type for Values, got type %T", reply)
+}
+
+*/

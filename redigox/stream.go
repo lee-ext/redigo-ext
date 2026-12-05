@@ -16,9 +16,9 @@ type StreamConn struct {
 // Close closes or returns the underlying connection.
 func (s StreamConn) Close() { closeConn(s.c) }
 
-func (s StreamConn) do(command string, args ...any) (any, error) {
+func (s StreamConn) do(command string, args ...any) (Value, error) {
 	if s.c == nil {
-		return nil, errNoConn
+		return Value{}, errNoConn
 	}
 	return s.c.Do(command, args...)
 }
@@ -36,7 +36,7 @@ func (s StreamConn) Add(key, id string, fields ...any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return stringReply(reply)
+	return reply.ToString()
 }
 
 // Range returns messages in ascending ID order between start and end.
@@ -50,7 +50,11 @@ func (s StreamConn) Range(key, start, end string, count int) ([]StreamMsg, error
 	if err != nil {
 		return nil, err
 	}
-	return decodeStreamItems(reply, "message", decodeStreamMsg)
+	items, err := reply.AsArray()
+	if err != nil {
+		return nil, fmt.Errorf("redigox: stream message list: %w", err)
+	}
+	return decodeStreamItems(items, "message", decodeStreamMsg)
 }
 
 // CreateGroup creates a consumer group starting at id. Set mkStream to create
@@ -70,25 +74,25 @@ func (s StreamConn) CreateGroup(key, group, id string, mkStream bool) error {
 // time, and a negative block lets the server wait indefinitely.
 // A missing reply or server-side block timeout returns nil, nil.
 func (s StreamConn) Read(count int, block time.Duration, cursors ...StreamCursor) ([]StreamBatch, error) {
-	return s.ReadWithContext(context.Background(), count, block, cursors...)
+	return s.ReadWithCtx(context.Background(), count, block, cursors...)
 }
 
-// ReadWithContext is like Read with cancellation. Canceling an in-flight read
+// ReadWithCtx is like Read with cancellation. Canceling an in-flight read
 // closes the underlying socket.
-func (s StreamConn) ReadWithContext(ctx context.Context, count int, block time.Duration, cursors ...StreamCursor) ([]StreamBatch, error) {
-	return s.readWithContext(ctx, "XREAD", nil, count, block, cursors)
+func (s StreamConn) ReadWithCtx(ctx context.Context, count int, block time.Duration, cursors ...StreamCursor) ([]StreamBatch, error) {
+	return s.readWithCtx(ctx, "XREAD", nil, count, block, cursors)
 }
 
 // ReadGroup reads entries for a consumer. Use ">" as the cursor ID for
 // new entries, and Ack after processing them. Count and block follow Read.
 func (s StreamConn) ReadGroup(group, consumer string, count int, block time.Duration, cursors ...StreamCursor) ([]StreamBatch, error) {
-	return s.ReadGroupWithContext(context.Background(), group, consumer, count, block, cursors...)
+	return s.ReadGroupWithCtx(context.Background(), group, consumer, count, block, cursors...)
 }
 
-// ReadGroupWithContext is like ReadGroup with the cancellation behavior of
-// ReadWithContext.
-func (s StreamConn) ReadGroupWithContext(ctx context.Context, group, consumer string, count int, block time.Duration, cursors ...StreamCursor) ([]StreamBatch, error) {
-	return s.readWithContext(ctx, "XREADGROUP", []any{"GROUP", group, consumer}, count, block, cursors)
+// ReadGroupWithCtx is like ReadGroup with the cancellation behavior of
+// ReadWithCtx.
+func (s StreamConn) ReadGroupWithCtx(ctx context.Context, group, consumer string, count int, block time.Duration, cursors ...StreamCursor) ([]StreamBatch, error) {
+	return s.readWithCtx(ctx, "XREADGROUP", []any{"GROUP", group, consumer}, count, block, cursors)
 }
 
 // Ack acknowledges entries and returns the number removed from the pending list.
@@ -102,10 +106,259 @@ func (s StreamConn) Ack(key, group string, ids ...string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return int64Reply(reply)
+	return reply.ToInt64()
 }
 
-func (s StreamConn) readWithContext(ctx context.Context, command string, args []any, count int, block time.Duration, cursors []StreamCursor) ([]StreamBatch, error) {
+// Pending returns the group's pending count, ID range, and per-consumer counts.
+func (s StreamConn) Pending(key, group string) (StreamPending, error) {
+	reply := receivedResult(s.do("XPENDING", key, group))
+	summary, present, err := reply.GetT4[int64, string, string, Value]()
+	if err != nil {
+		return StreamPending{}, err
+	}
+	if !present[0] {
+		return StreamPending{}, protocolError("missing pending count")
+	}
+	result := StreamPending{Count: summary.V0, MinId: summary.V1, MaxId: summary.V2}
+	if !present[3] {
+		return result, nil
+	}
+	items, err := summary.V3.AsArray()
+	if err != nil {
+		return StreamPending{}, err
+	}
+	result.Consumers, err = decodeStreamItems(items, "pending consumer", func(value Value) (T2[string, int64], error) {
+		pair, present, err := receivedResult(value, nil).GetT2[string, int64]()
+		if err == nil && present != [2]bool{true, true} {
+			err = protocolError("missing pending consumer field")
+		}
+		return pair, err
+	})
+	if err != nil {
+		return StreamPending{}, err
+	}
+	return result, nil
+}
+
+// PendingEntries lists up to count pending entries. Use "-" and "+" for the
+// full range. An empty consumer or nonpositive minIdle omits that filter.
+func (s StreamConn) PendingEntries(key, group, start, end string, count int, minIdle time.Duration, consumer string) ([]StreamPendingEntry, error) {
+	args := []any{key, group}
+	if minIdle > 0 {
+		args = append(args, "IDLE", streamMillis(minIdle))
+	}
+	args = append(args, start, end, count)
+	if consumer != "" {
+		args = append(args, consumer)
+	}
+	reply, err := s.do("XPENDING", args...)
+	if err != nil {
+		return nil, err
+	}
+	items, err := reply.AsArray()
+	if err != nil {
+		return nil, err
+	}
+	return decodeStreamItems(items, "pending entry", func(value Value) (StreamPendingEntry, error) {
+		entry, present, err := receivedResult(value, nil).GetT4[string, string, int64, int64]()
+		if err == nil && present != [4]bool{true, true, true, true} {
+			err = protocolError("missing pending entry field")
+		}
+		return StreamPendingEntry{Id: entry.V0, Consumer: entry.V1, Idle: entry.V2, Deliveries: entry.V3}, err
+	})
+}
+
+// AutoClaim transfers sufficiently idle messages to consumer. Start at "0-0"
+// and pass NextId to continue. A zero count uses the server default.
+func (s StreamConn) AutoClaim(key, group, consumer string, minIdle time.Duration, start string, count int) (StreamAutoClaim, error) {
+	next, items, deleted, err := s.autoClaim(key, group, consumer, minIdle, start, count, false)
+	if err != nil {
+		return StreamAutoClaim{}, err
+	}
+	entries, err := decodeStreamItems(items, "claimed entry", decodeStreamMsg)
+	if err != nil {
+		return StreamAutoClaim{}, err
+	}
+	return StreamAutoClaim{NextId: next, Entries: entries, DeletedIds: deleted}, nil
+}
+
+// AutoClaimIds is like AutoClaim with JUSTID. It returns IDs and leaves each
+// claimed message's delivery count unchanged.
+func (s StreamConn) AutoClaimIds(key, group, consumer string, minIdle time.Duration, start string, count int) (StreamAutoClaimIds, error) {
+	next, items, deleted, err := s.autoClaim(key, group, consumer, minIdle, start, count, true)
+	if err != nil {
+		return StreamAutoClaimIds{}, err
+	}
+	entries, err := decodeStreamItems(items, "claimed ID", Value.ToString)
+	if err != nil {
+		return StreamAutoClaimIds{}, err
+	}
+	return StreamAutoClaimIds{NextId: next, Entries: entries, DeletedIds: deleted}, nil
+}
+
+func (s StreamConn) autoClaim(key, group, consumer string, minIdle time.Duration, start string, count int, justID bool) (string, ArrayView, []string, error) {
+	args := []any{key, group, consumer, streamMillis(minIdle), start}
+	if count != 0 {
+		args = append(args, "COUNT", count)
+	}
+	if justID {
+		args = append(args, "JUSTID")
+	}
+	reply, err := s.do("XAUTOCLAIM", args...)
+	if err != nil {
+		return "", ArrayView{}, nil, err
+	}
+	fields, err := reply.AsArray()
+	if err != nil {
+		return "", ArrayView{}, nil, err
+	}
+	if fields.Len() != 2 && fields.Len() != 3 {
+		return "", ArrayView{}, nil, protocolError("invalid XAUTOCLAIM reply length")
+	}
+	next, err := fields.at(0).ToString()
+	if err != nil {
+		return "", ArrayView{}, nil, err
+	}
+	items, err := fields.at(1).AsArray()
+	if err != nil || fields.Len() == 2 {
+		return next, items, nil, err
+	}
+	deleted, err := fields.at(2).AsArray()
+	if err != nil {
+		return "", ArrayView{}, nil, err
+	}
+	ids, err := decodeStreamItems(deleted, "deleted ID", Value.ToString)
+	return next, items, ids, err
+}
+
+func streamMillis(duration time.Duration) int64 {
+	millis := duration.Milliseconds()
+	if duration%time.Millisecond > 0 {
+		millis++
+	}
+	return millis
+}
+
+// Info returns the stream's metadata and its first and last entries.
+func (s StreamConn) Info(key string) (StreamInfo, error) {
+	reply, err := s.do("XINFO", "STREAM", key)
+	if err != nil {
+		return StreamInfo{}, err
+	}
+	fields, err := streamInfoFields(reply)
+	if err != nil {
+		return StreamInfo{}, err
+	}
+	var info StreamInfo
+	err = errors.Join(
+		streamInfoField(fields, "length", &info.Length, Value.ToInt64),
+		streamInfoField(fields, "radix-tree-keys", &info.RadixTreeKeys, Value.ToInt64),
+		streamInfoField(fields, "radix-tree-nodes", &info.RadixTreeNodes, Value.ToInt64),
+		streamInfoField(fields, "last-generated-id", &info.LastGeneratedId, Value.ToString),
+		streamInfoField(fields, "max-deleted-entry-id", &info.MaxDeletedId, Value.ToString),
+		streamInfoField(fields, "entries-added", &info.EntriesAdded, Value.ToInt64),
+		streamInfoField(fields, "recorded-first-entry-id", &info.RecordedFirstId, Value.ToString),
+		streamInfoField(fields, "groups", &info.Groups, Value.ToInt64),
+		streamInfoField(fields, "first-entry", &info.FirstEntry, optionalStreamMsg),
+		streamInfoField(fields, "last-entry", &info.LastEntry, optionalStreamMsg),
+	)
+	if err != nil {
+		return StreamInfo{}, err
+	}
+	return info, nil
+}
+
+// Groups returns metadata for the stream's consumer groups.
+func (s StreamConn) Groups(key string) ([]StreamGroupInfo, error) {
+	reply, err := s.do("XINFO", "GROUPS", key)
+	if err != nil {
+		return nil, err
+	}
+	items, err := reply.AsArray()
+	if err != nil {
+		return nil, err
+	}
+	return decodeStreamItems(items, "group info", func(value Value) (StreamGroupInfo, error) {
+		fields, err := streamInfoFields(value)
+		if err != nil {
+			return StreamGroupInfo{}, err
+		}
+		var info StreamGroupInfo
+		err = errors.Join(
+			streamInfoField(fields, "name", &info.Name, Value.ToString),
+			streamInfoField(fields, "consumers", &info.Consumers, Value.ToInt64),
+			streamInfoField(fields, "pending", &info.Pending, Value.ToInt64),
+			streamInfoField(fields, "last-delivered-id", &info.LastDeliveredId, Value.ToString),
+			streamInfoField(fields, "entries-read", &info.EntriesRead, optionalStreamInt),
+			streamInfoField(fields, "lag", &info.Lag, optionalStreamInt),
+		)
+		return info, err
+	})
+}
+
+// Consumers returns metadata for the consumers in a group.
+func (s StreamConn) Consumers(key, group string) ([]StreamConsumerInfo, error) {
+	reply, err := s.do("XINFO", "CONSUMERS", key, group)
+	if err != nil {
+		return nil, err
+	}
+	items, err := reply.AsArray()
+	if err != nil {
+		return nil, err
+	}
+	return decodeStreamItems(items, "consumer info", func(value Value) (StreamConsumerInfo, error) {
+		fields, err := streamInfoFields(value)
+		if err != nil {
+			return StreamConsumerInfo{}, err
+		}
+		var info StreamConsumerInfo
+		err = errors.Join(
+			streamInfoField(fields, "name", &info.Name, Value.ToString),
+			streamInfoField(fields, "pending", &info.Pending, Value.ToInt64),
+			streamInfoField(fields, "idle", &info.Idle, Value.ToInt64),
+			streamInfoField(fields, "inactive", &info.Inactive, optionalStreamInt),
+		)
+		return info, err
+	})
+}
+
+func streamInfoFields(reply Value) (map[string]Value, error) {
+	if reply.Kind() == KindMap {
+		return receivedResult(reply, nil).GetMap[string, Value]()
+	}
+	return receivedResult(reply, nil).GetMapFlat[string, Value]()
+}
+
+func streamInfoField[T any](fields map[string]Value, name string, dst *T, decode func(Value) (T, error)) error {
+	value, exists := fields[name]
+	if !exists || value.Kind() == KindInvalid {
+		return nil // Optional fields can be absent or null.
+	}
+	decoded, err := decode(value)
+	if err != nil {
+		return fmt.Errorf("redigox: stream info field %q: %w", name, err)
+	}
+	*dst = decoded
+	return nil
+}
+
+func optionalStreamInt(value Value) (*int64, error) {
+	number, err := value.ToInt64()
+	if err != nil {
+		return nil, err
+	}
+	return &number, nil
+}
+
+func optionalStreamMsg(value Value) (*StreamMsg, error) {
+	msg, err := decodeStreamMsg(value)
+	if err != nil {
+		return nil, err
+	}
+	return &msg, nil
+}
+
+func (s StreamConn) readWithCtx(ctx context.Context, command string, args []any, count int, block time.Duration, cursors []StreamCursor) ([]StreamBatch, error) {
 	if len(cursors) == 0 {
 		return nil, errors.New("redigox: stream read requires at least one cursor")
 	}
@@ -119,12 +372,7 @@ func (s StreamConn) readWithContext(ctx context.Context, command string, args []
 		args = append(args, "COUNT", count)
 	}
 	if block != 0 {
-		wait := max(block, 0)
-		millis := wait.Milliseconds()
-		if wait%time.Millisecond != 0 {
-			millis++
-		}
-		args = append(args, "BLOCK", millis)
+		args = append(args, "BLOCK", streamMillis(max(block, 0)))
 	}
 	args = append(args, "STREAMS")
 	for _, cursor := range cursors {
@@ -134,7 +382,7 @@ func (s StreamConn) readWithContext(ctx context.Context, command string, args []
 		args = append(args, cursor.ID)
 	}
 
-	var reply any
+	var reply Value
 	var err error
 	if cluster, ok := s.c.(*clusterConn); ok {
 		slot := Slot(cursors[0].Key)
@@ -147,10 +395,17 @@ func (s StreamConn) readWithContext(ctx context.Context, command string, args []
 	} else {
 		reply, err = s.c.DoContext(ctx, command, args...)
 	}
-	if err != nil || reply == nil {
+	if err != nil {
 		return nil, err
 	}
-	return decodeStreamItems(reply, "reply", streamReply)
+	items, err := reply.AsArray()
+	if err == ErrNil {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("redigox: stream reply list: %w", err)
+	}
+	return decodeStreamItems(items, "reply", streamReply)
 }
 
 // StreamBatch contains the name and messages of one stream.
@@ -178,7 +433,7 @@ func (m StreamMsg) GetField[T RedisType](name string) (T, bool, error) {
 		if field.V1 == nil {
 			break
 		}
-		value, err := convFunc[T]()(field.V1)
+		value, err := convFunc[T]()(bulkData(field.V1))
 		if err != nil {
 			return zero, false, fmt.Errorf("redigox: stream field %q: %w", name, err)
 		}
@@ -250,53 +505,54 @@ type StreamConsumerInfo struct {
 }
 
 // streamReply decodes one [stream name, messages] entry from an XREAD reply.
-func streamReply(reply any) (StreamBatch, error) {
-	values, err := valuesReply(reply)
+func streamReply(reply Value) (StreamBatch, error) {
+	values, err := reply.AsArray()
 	if err != nil {
 		return StreamBatch{}, err
 	}
-	if len(values) != 2 {
-		return StreamBatch{}, fmt.Errorf("redigox: expected 2 stream fields, got %d", len(values))
+	if values.Len() != 2 {
+		return StreamBatch{}, fmt.Errorf("redigox: expected 2 stream fields, got %d", values.Len())
 	}
-	name, err := stringReply(values[0])
+	name, err := values.at(0).ToString()
 	if err != nil {
 		return StreamBatch{}, fmt.Errorf("redigox: stream name: %w", err)
 	}
-	messages, err := decodeStreamItems(values[1], "message", decodeStreamMsg)
+	items, err := values.at(1).AsArray()
+	if err != nil {
+		return StreamBatch{}, fmt.Errorf("redigox: stream message list: %w", err)
+	}
+	messages, err := decodeStreamItems(items, "message", decodeStreamMsg)
 	if err != nil {
 		return StreamBatch{}, err
 	}
 	return StreamBatch{Name: name, Messages: messages}, nil
 }
 
-func decodeStreamItems[T any](reply any, item string, decode func(any) (T, error)) ([]T, error) {
-	values, err := valuesReply(reply)
-	if err != nil {
-		return nil, fmt.Errorf("redigox: stream %s list: %w", item, err)
-	}
-	result := make([]T, len(values))
-	for i, value := range values {
-		result[i], err = decode(value)
+func decodeStreamItems[T any](values ArrayView, item string, decode func(Value) (T, error)) ([]T, error) {
+	result := make([]T, values.Len())
+	for i := range result {
+		value, err := decode(values.at(i))
 		if err != nil {
 			return nil, fmt.Errorf("redigox: stream %s %d: %w", item, i, err)
 		}
+		result[i] = value
 	}
 	return result, nil
 }
 
-func decodeStreamMsg(reply any) (StreamMsg, error) {
-	values, err := valuesReply(reply)
+func decodeStreamMsg(reply Value) (StreamMsg, error) {
+	values, err := reply.AsArray()
 	if err != nil {
 		return StreamMsg{}, err
 	}
-	if len(values) != 2 {
-		return StreamMsg{}, fmt.Errorf("redigox: expected 2 message fields, got %d", len(values))
+	if values.Len() != 2 {
+		return StreamMsg{}, fmt.Errorf("redigox: expected 2 message fields, got %d", values.Len())
 	}
-	id, err := stringReply(values[0])
+	id, err := values.at(0).ToString()
 	if err != nil {
 		return StreamMsg{}, fmt.Errorf("redigox: stream message ID: %w", err)
 	}
-	fields, err := valuesReply(values[1])
+	fields, err := values.at(1).AsArray()
 	switch err {
 	case nil:
 	case ErrNil:
@@ -304,17 +560,17 @@ func decodeStreamMsg(reply any) (StreamMsg, error) {
 	default:
 		return StreamMsg{}, fmt.Errorf("redigox: stream message data: %w", err)
 	}
-	if len(fields)%2 != 0 {
-		return StreamMsg{}, fmt.Errorf("redigox: expected an even number of message data fields, got %d", len(fields))
+	if fields.Len()%2 != 0 {
+		return StreamMsg{}, fmt.Errorf("redigox: expected an even number of message data fields, got %d", fields.Len())
 	}
 	type Field = T2[string, []byte]
-	pairs := make([]Field, len(fields)/2)
+	pairs := make([]Field, fields.Len()/2)
 	for i := range pairs {
-		name, err := stringReply(fields[2*i])
+		name, err := fields.at(2 * i).ToString()
 		if err != nil {
 			return StreamMsg{}, fmt.Errorf("redigox: stream message field %d name: %w", i, err)
 		}
-		value, err := bytesReply(fields[2*i+1])
+		value, err := fields.at(2*i + 1).ToBytes()
 		if err != nil && err != ErrNil {
 			return StreamMsg{}, fmt.Errorf("redigox: stream message field %d value: %w", i, err)
 		}

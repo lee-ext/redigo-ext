@@ -46,22 +46,22 @@ func (c *poolTestConn) Close() error {
 
 func (c *poolTestConn) Err() error { return c.err }
 
-func (c *poolTestConn) Do(command string, args ...any) (any, error) {
+func (c *poolTestConn) Do(command string, args ...any) (Value, error) {
 	return c.do(c.connWithContext.Do, command, args...)
 }
 
-func (c *poolTestConn) DoContext(ctx context.Context, command string, args ...any) (any, error) {
+func (c *poolTestConn) DoContext(ctx context.Context, command string, args ...any) (Value, error) {
 	return c.do(
-		func(command string, args ...any) (any, error) {
+		func(command string, args ...any) (Value, error) {
 			return c.connWithContext.DoContext(ctx, command, args...)
 		},
 		command, args...)
 }
 
 func (c *poolTestConn) do(
-	fn func(command string, args ...any) (any, error),
+	fn func(command string, args ...any) (Value, error),
 	command string, args ...any,
-) (any, error) {
+) (Value, error) {
 	if command == "ERR" {
 		c.err = args[0].(error)
 		command = "PING"
@@ -137,7 +137,7 @@ func TestPoolPipeline(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, present)
 	require.Empty(t, empty)
-	fields, err := missing.GetMap[string, string]()
+	fields, err := missing.GetMapFlat[string, string]()
 	require.NoError(t, err)
 	require.NotNil(t, fields)
 	require.Empty(t, fields)
@@ -198,7 +198,7 @@ func TestPoolGetQueryConn(t *testing.T) {
 	require.Equal(t, "borrowed", value)
 	require.Equal(t, []string{"ECHO"}, d.commands)
 
-	next, err := pool.GetQueryWithContext(context.Background())
+	next, err := pool.GetQueryWithCtx(context.Background())
 	require.NoError(t, err)
 	t.Cleanup(next.Close)
 	require.NoError(t, next.Send("PING"))
@@ -491,7 +491,7 @@ func TestPoolBorrowCheck(t *testing.T) {
 	pingN := func(ctx context.Context, p *Pool, n int) {
 		for i := 0; i < n; i++ {
 			func() {
-				c, err := p.GetQueryWithContext(ctx)
+				c, err := p.GetQueryWithCtx(ctx)
 				require.NoError(t, err)
 				defer c.Close()
 				_, err = c.c.DoContext(ctx, "PING")
@@ -572,7 +572,7 @@ func TestPoolBorrowCheck(t *testing.T) {
 			dialContextFn: d.dialContext,
 			TestOnBorrowContext: func(ctx context.Context, c QueryConn, lastUsed time.Time) error {
 				lastUsedTimes = append(lastUsedTimes, lastUsed)
-				err := c.CmdWithContext(ctx, "PING").Err()
+				err := c.CmdWithCtx(ctx, "PING").Err()
 				if err != nil {
 					borrowErrs = append(borrowErrs, err)
 				}
@@ -597,7 +597,7 @@ func TestPoolBorrowCheck(t *testing.T) {
 			MaxIdle:       2,
 			dialContextFn: d.dialContext,
 			TestOnBorrowContext: func(ctx context.Context, c QueryConn, _ time.Time) error {
-				err := c.CmdWithContext(ctx, "PING").Err()
+				err := c.CmdWithCtx(ctx, "PING").Err()
 				if err != nil {
 					borrowErrs = append(borrowErrs, err)
 				}
@@ -615,7 +615,7 @@ func TestPoolBorrowCheck(t *testing.T) {
 
 		ctxCancel()
 
-		_, err := p.GetQueryWithContext(ctx)
+		_, err := p.GetQueryWithCtx(ctx)
 		require.ErrorIs(t, err, context.Canceled)
 
 		d.check("1", p, 2, 0, 0)
@@ -1084,7 +1084,7 @@ func BenchmarkPoolGetPing(b *testing.B) {
 	}
 }
 
-func TestWaitPoolGetQueryWithContext(t *testing.T) {
+func TestWaitPoolGetQueryWithCtx(t *testing.T) {
 	d := poolDialer{t: t}
 	p := &Pool{
 		MaxIdle:   1,
@@ -1093,14 +1093,14 @@ func TestWaitPoolGetQueryWithContext(t *testing.T) {
 		Wait:      true,
 	}
 	defer p.Close()
-	c, err := p.GetQueryWithContext(context.Background())
+	c, err := p.GetQueryWithCtx(context.Background())
 	if err != nil {
-		t.Fatalf("GetQueryWithContext returned %v", err)
+		t.Fatalf("GetQueryWithCtx returned %v", err)
 	}
 	defer c.Close()
 }
 
-func TestWaitPoolGetQueryWithContextIssue520(t *testing.T) {
+func TestWaitPoolGetQueryWithCtxIssue520(t *testing.T) {
 	d := poolDialer{t: t}
 	p := &Pool{
 		MaxIdle:   1,
@@ -1111,22 +1111,22 @@ func TestWaitPoolGetQueryWithContextIssue520(t *testing.T) {
 	defer p.Close()
 	ctx1, cancel1 := context.WithTimeout(context.Background(), 1*time.Nanosecond)
 	defer cancel1()
-	c, err := p.GetQueryWithContext(ctx1)
+	c, err := p.GetQueryWithCtx(ctx1)
 	if err != context.DeadlineExceeded {
-		t.Fatalf("GetQueryWithContext returned %v", err)
+		t.Fatalf("GetQueryWithCtx returned %v", err)
 	}
 	defer c.Close()
 
 	ctx2, cancel2 := context.WithCancel(context.Background())
 	defer cancel2()
-	c2, err := p.GetQueryWithContext(ctx2)
+	c2, err := p.GetQueryWithCtx(ctx2)
 	if err != nil {
-		t.Fatalf("GetQueryWithContext returned %v", err)
+		t.Fatalf("GetQueryWithCtx returned %v", err)
 	}
 	defer c2.Close()
 }
 
-func TestWaitPoolGetQueryWithContextWithDialContext(t *testing.T) {
+func TestWaitPoolGetQueryWithCtxWithDialContext(t *testing.T) {
 	d := poolDialer{t: t}
 	p := &Pool{
 		MaxIdle:       1,
@@ -1135,14 +1135,14 @@ func TestWaitPoolGetQueryWithContextWithDialContext(t *testing.T) {
 		Wait:          true,
 	}
 	defer p.Close()
-	c, err := p.GetQueryWithContext(context.Background())
+	c, err := p.GetQueryWithCtx(context.Background())
 	if err != nil {
-		t.Fatalf("GetQueryWithContext returned %v", err)
+		t.Fatalf("GetQueryWithCtx returned %v", err)
 	}
 	defer c.Close()
 }
 
-func TestPoolGetQueryWithContext_DialContext(t *testing.T) {
+func TestPoolGetQueryWithCtx_DialContext(t *testing.T) {
 	var isPassed bool
 	f := func(ctx context.Context, network, addr string) (net.Conn, error) {
 		isPassed = true
@@ -1156,8 +1156,8 @@ func TestPoolGetQueryWithContext_DialContext(t *testing.T) {
 	}
 	defer p.Close()
 
-	if _, err := p.GetQueryWithContext(context.Background()); err != nil {
-		t.Fatalf("GetQueryWithContext returned %v", err)
+	if _, err := p.GetQueryWithCtx(context.Background()); err != nil {
+		t.Fatalf("GetQueryWithCtx returned %v", err)
 	}
 
 	if !isPassed {
@@ -1165,7 +1165,7 @@ func TestPoolGetQueryWithContext_DialContext(t *testing.T) {
 	}
 }
 
-func TestPoolGetQueryWithContext_DialContext_CanceledContext(t *testing.T) {
+func TestPoolGetQueryWithCtx_DialContext_CanceledContext(t *testing.T) {
 	addr, err := DefaultServerAddr()
 	if err != nil {
 		t.Fatalf("DefaultServerAddr returned %v", err)
@@ -1179,8 +1179,8 @@ func TestPoolGetQueryWithContext_DialContext_CanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	if _, err := p.GetQueryWithContext(ctx); err == nil {
-		t.Fatalf("GetQueryWithContext returned nil, expect error")
+	if _, err := p.GetQueryWithCtx(ctx); err == nil {
+		t.Fatalf("GetQueryWithCtx returned nil, expect error")
 	}
 }
 
@@ -1193,7 +1193,7 @@ func TestWaitPoolGetAfterClose(t *testing.T) {
 		Wait:      true,
 	}
 	p.Close()
-	_, err := p.GetQueryWithContext(context.Background())
+	_, err := p.GetQueryWithCtx(context.Background())
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -1213,7 +1213,7 @@ func TestWaitPoolGetCanceledContext(t *testing.T) {
 		cancel()
 		c := p.GetQuery().c
 		defer c.Close()
-		_, err := p.GetQueryWithContext(ctx)
+		_, err := p.GetQueryWithCtx(ctx)
 		if err != context.Canceled {
 			t.Fatalf("got error %v, want %v", err, context.Canceled)
 		}
@@ -1229,7 +1229,7 @@ func TestWaitPoolGetCanceledContext(t *testing.T) {
 		defer p.Close()
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		_, err := p.GetQueryWithContext(ctx)
+		_, err := p.GetQueryWithCtx(ctx)
 		if err != context.Canceled {
 			t.Fatalf("got error %v, want %v", err, context.Canceled)
 		}

@@ -141,7 +141,7 @@ func Example_replyInt64() {
 	// 2
 }
 
-func ExampleResult_GetSlice() {
+func ExampleResult_MGet() {
 	c, err := dialExample()
 	if err != nil {
 		fmt.Println(err)
@@ -154,7 +154,7 @@ func ExampleResult_GetSlice() {
 		fmt.Println(err)
 		return
 	}
-	ints, _, err := wrapQueryConn(c).Cmd("SMEMBERS", "set_with_integers").GetSlice[int64]()
+	ints, _, err := wrapQueryConn(c).Cmd("SMEMBERS", "set_with_integers").MGet[int64]()
 	if err != nil {
 		fmt.Println(err)
 		return

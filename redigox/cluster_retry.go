@@ -9,17 +9,17 @@ import (
 type retryConn struct {
 	c *clusterConn
 
-	maxAttempts   int           // immutable
-	tryAgainDelay time.Duration // immutable
+	maxAttempts   int
+	tryAgainDelay time.Duration
 }
 
-func (rc *retryConn) do(cmd string, args ...any) (any, error) {
+func (rc *retryConn) do(cmd string, args ...any) (Value, error) {
 	var asking bool
 	var lastErr error
 	for attempt := 1; rc.maxAttempts <= 0 || attempt <= rc.maxAttempts; attempt++ {
 		if asking {
 			if _, err := rc.c.Do("ASKING"); err != nil {
-				return nil, err
+				return Value{}, err
 			}
 		}
 
@@ -39,10 +39,10 @@ func (rc *retryConn) do(cmd string, args ...any) (any, error) {
 
 		asking = redirect.Type == "ASK"
 		if err := rc.redirect(redirect, asking); err != nil {
-			return nil, err
+			return Value{}, err
 		}
 	}
-	return nil, fmt.Errorf("redigox: cluster too many attempts: %w", lastErr)
+	return Value{}, fmt.Errorf("redigox: cluster too many attempts: %w", lastErr)
 }
 
 func (rc *retryConn) redirect(redirect *redirError, asking bool) error {

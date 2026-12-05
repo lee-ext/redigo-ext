@@ -40,15 +40,17 @@ func main() {
 }
 ```
 
-Share the pool across goroutines and borrow a connection with `GetQuery`, `GetPubSub`, or `GetStream` on either a pool or a cluster. Call `Close` after use. Use `pool.GetQueryWithContext(ctx)` to limit how long borrowing a query connection can take. `Dial` and `DialURL` return a direct `QueryConn`.
+Share the pool across goroutines and borrow a connection with `GetQuery`, `GetPubSub`, or `GetStream` on either a pool or a cluster. Call `Close` after use. Use `pool.GetQueryWithCtx(ctx)` to limit how long borrowing a query connection can take. `Dial` and `DialURL` return a direct `QueryConn`.
 
 Use `conn.Cmd(command, args...).Err()` when you only need to check for a command error.
 
 Cleanup errors are written to standard error by default. Use `redigox.SetErrorHandler(func(err error) { log.Print(err) })` to route them to your own logger, or pass `nil` to disable reporting.
 
-`Get[T]` returns a value and a presence flag. Use `GetSlice[T]` for lists of values with per-item presence flags, `GetMap[K, V]` for alternating key-value replies such as `HGETALL`, and the tuple methods for replies with fields of different types.
+`Get[T]` returns a value and a presence flag. `MGet[T]` decodes an array of values with per-item presence flags. `GetT2` through `GetT8` decode one tuple. `MGetT2` through `MGetT8` decode nested rows, while `MGetT2Flat` through `MGetT8Flat` group a flat array into rows. Each tuple has per-field presence flags.
 
-Use `Result.ScanStruct` or `Result.ScanSlice` when decoding into a Go struct or slice by reflection.
+Use `Get[redigox.Value]()` to inspect a reply before converting it. `Value` retains the reply's RESP bytes. `Value.Kind()` describes the value, `Value.AsArray()` returns an `ArrayView` of array elements or map entries, and `Value.ToFloat64()` and related methods convert individual values.
+
+Use `GetMap[K, V]` for RESP3 maps or nested key-value pairs. `MGetT2[A, B]` also accepts a RESP3 map and returns its pairs in reply order. Use `GetMapFlat[K, V]` for flat arrays of alternating keys and values, such as RESP2 `HGETALL`. `MGetT2Flat` retains the order of flat replies such as RESP2 `ZRANGE ... WITHSCORES`.
 
 ## Pipelines
 
@@ -83,7 +85,7 @@ for _, key := range keys {
 
 ## Pub/Sub
 
-Keep a dedicated connection for subscriptions and publish on a separate connection. `Receive()` and `ReceiveWithContext(ctx)` each return a `PubSubMsg`, `Subscribe`, or `PubSubPong`. Direct, pattern, and shard messages all report `"message"` from `PubSubKind()`. Use `PubSubMsg.Get[T]()` to convert the payload, or read `Data` for the original bytes. [Redis Pub/Sub](https://redis.io/docs/latest/develop/pubsub/)
+Keep a dedicated connection for subscriptions and publish on a separate connection. `Receive()` and `ReceiveWithCtx(ctx)` each return a `PubSubMsg`, `Subscribe`, or `PubSubPong`. Direct, pattern, and shard messages all report `"message"` from `PubSubKind()`. Use `PubSubMsg.Get[T]()` to convert the payload, or read `Data` for the original bytes. [Redis Pub/Sub](https://redis.io/docs/latest/develop/pubsub/)
 
 ```go
 sub := pool.GetPubSub()
@@ -94,7 +96,7 @@ if err := sub.Subscribe("orders"); err != nil {
 	return
 }
 for {
-	event, err := sub.ReceiveWithContext(ctx)
+	event, err := sub.ReceiveWithCtx(ctx)
 	if err != nil {
 		log.Print(err)
 		return
@@ -134,7 +136,7 @@ if present[0] && present[1] {
 }
 ```
 
-`Eval` returns the same `Result` as `Cmd`. It tries `EVALSHA` first and runs `EVAL` when Redis returns `NOSCRIPT`. Use `EvalWithContext` to pass a deadline or cancellation signal. To queue a script in a pipeline, use `script.Send(conn, args...)` and decode the reply with `conn.Receive()`. [EVALSHA](https://redis.io/docs/latest/commands/evalsha/) · [EVAL](https://redis.io/docs/latest/commands/eval/)
+`Eval` returns the same `Result` as `Cmd`. It tries `EVALSHA` first and runs `EVAL` when Redis returns `NOSCRIPT`. Use `EvalWithCtx` to pass a deadline or cancellation signal. To queue a script in a pipeline, use `script.Send(conn, args...)` and decode the reply with `conn.Receive()`. [EVALSHA](https://redis.io/docs/latest/commands/evalsha/) · [EVAL](https://redis.io/docs/latest/commands/eval/)
 
 ## Streams
 
@@ -142,7 +144,7 @@ if present[0] && present[1] {
 stream := pool.GetStream()
 defer stream.Close()
 
-batches, err := stream.ReadWithContext(ctx, 10, time.Second,
+batches, err := stream.ReadWithCtx(ctx, 10, time.Second,
 	redigox.StreamCursor{Key: "orders", ID: "0"},
 )
 if err != nil {
@@ -158,9 +160,13 @@ for _, batch := range batches {
 }
 ```
 
-`Read` and `ReadGroup` return a nil slice when the server returns no entries. Use `ReadWithContext` or `ReadGroupWithContext` to pass a deadline or cancellation signal. A blocking read occupies its connection until it returns. For a consumer group, use cursor ID `>` to read new entries and call `Ack` after processing them. In a cluster, streams read together must share a slot. [XREAD](https://redis.io/docs/latest/commands/xread/) · [XREADGROUP](https://redis.io/docs/latest/commands/xreadgroup/)
+`Read` and `ReadGroup` return a nil slice when the server returns no entries. Use `ReadWithCtx` or `ReadGroupWithCtx` to pass a deadline or cancellation signal. A blocking read occupies its connection until it returns. For a consumer group, use cursor ID `>` to read new entries and call `Ack` after processing them. In a cluster, streams read together must share a slot. [XREAD](https://redis.io/docs/latest/commands/xread/) · [XREADGROUP](https://redis.io/docs/latest/commands/xreadgroup/)
 
 Use `message.GetField[int64]("user_id")` to decode the first field with that name. A missing or null field returns the zero value, `false`, and a nil error.
+
+- Use `Pending(key, group)` for a summary and `PendingEntries(key, group, start, end, count, minIdle, consumer)` for individual entries. Use `"-"` and `"+"` for the full ID range, and pass `0` and `""` to omit idle and consumer filters. [XPENDING](https://redis.io/docs/latest/commands/xpending/)
+- Use `AutoClaim` to take ownership of idle messages or `AutoClaimIds` to retrieve IDs without increasing delivery counts. Start at `"0-0"` and use `NextId` to continue until it returns `"0-0"`. `DeletedIds` contains IDs removed from the pending list by the server. [XAUTOCLAIM](https://redis.io/docs/latest/commands/xautoclaim/)
+- Use `Info(key)`, `Groups(key)`, and `Consumers(key, group)` for stream and consumer metadata. Optional pointer fields are nil when their values are unavailable. [XINFO STREAM](https://redis.io/docs/latest/commands/xinfo-stream/) · [XINFO GROUPS](https://redis.io/docs/latest/commands/xinfo-groups/) · [XINFO CONSUMERS](https://redis.io/docs/latest/commands/xinfo-consumers/)
 
 ## Cluster
 

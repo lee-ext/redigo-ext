@@ -152,7 +152,7 @@ func (p *Pool) borrowConn() connWithContext {
 	return conn
 }
 
-// GetQueryWithContext borrows a query connection using the provided context.
+// GetQueryWithCtx borrows a query connection using the provided context.
 //
 // The provided Context must be non-nil. If the context expires before the
 // connection is complete, an error is returned. Any expiration on the context
@@ -160,7 +160,7 @@ func (p *Pool) borrowConn() connWithContext {
 //
 // If the function completes without error, then the application must close the
 // returned connection.
-func (p *Pool) GetQueryWithContext(ctx context.Context) (QueryConn, error) {
+func (p *Pool) GetQueryWithCtx(ctx context.Context) (QueryConn, error) {
 	conn, err := p.getContext(ctx)
 	if err != nil {
 		return QueryConn{c: errorConn{err}}, err
@@ -447,31 +447,31 @@ func (ac *activeConn) reset(conn connWithContext) error {
 		return err
 	}
 	var resetCommand string
-	if ac.state&connectionMultiState != 0 {
+	if ac.state&connMultiState != 0 {
 		resetCommand = "DISCARD"
-		ac.state &^= (connectionMultiState | connectionWatchState)
-	} else if ac.state&connectionWatchState != 0 {
+		ac.state &^= (connMultiState | connWatchState)
+	} else if ac.state&connWatchState != 0 {
 		resetCommand = "UNWATCH"
-		ac.state &^= connectionWatchState
+		ac.state &^= connWatchState
 	}
 	if resetCommand != "" {
 		if err := conn.Send(resetCommand); err != nil {
 			return err
 		}
 	}
-	if ac.state&connectionSubscribeState != 0 {
+	if ac.state&connSubscribeState != 0 {
 		for _, command := range []string{"UNSUBSCRIBE", "PUNSUBSCRIBE"} {
 			if err := conn.Send(command); err != nil {
 				return err
 			}
 		}
 	}
-	if ac.state&connectionShardSubscribeState != 0 {
+	if ac.state&connShardSubscribeState != 0 {
 		if err := conn.Send("SUNSUBSCRIBE"); err != nil {
 			return err
 		}
 	}
-	const subscriptionStates = connectionSubscribeState | connectionShardSubscribeState
+	const subscriptionStates = connSubscribeState | connShardSubscribeState
 	if ac.state&subscriptionStates != 0 {
 		// To detect the end of the message stream, ask the server to echo
 		// a sentinel value and read until we see that value.
@@ -487,7 +487,7 @@ func (ac *activeConn) reset(conn connWithContext) error {
 			if err != nil {
 				return err
 			}
-			if p, ok := p.([]byte); ok && bytes.Equal(p, sentinel) {
+			if value, err := p.stringPayload(); err == nil && bytes.Equal(value, sentinel) {
 				ac.state &^= subscriptionStates
 				break
 			}
@@ -498,9 +498,13 @@ func (ac *activeConn) reset(conn connWithContext) error {
 	if err != nil {
 		return err
 	}
-	if replies, ok := reply.([]any); resetCommand != "" && ok && len(replies) > 0 {
-		if resetErr, ok := replies[len(replies)-1].(Error); ok {
-			return resetErr
+	if resetCommand != "" {
+		replies, err := reply.AsArray()
+		if err != nil {
+			return err
+		}
+		if last, ok := replies.Get(replies.Len() - 1); ok {
+			return last.serverError()
 		}
 	}
 	return nil
@@ -514,20 +518,20 @@ func (ac *activeConn) Err() error {
 	return pc.c.Err()
 }
 
-func (ac *activeConn) DoContext(ctx context.Context, command string, args ...any) (reply any, err error) {
+func (ac *activeConn) DoContext(ctx context.Context, command string, args ...any) (reply Value, err error) {
 	pc := ac.pc
 	if pc == nil {
-		return nil, errConnClosed
+		return Value{}, errConnClosed
 	}
 	ci := lookupCommandInfo(command)
 	ac.state = (ac.state | ci.Set) &^ ci.Clear
 	return pc.c.DoContext(ctx, command, args...)
 }
 
-func (ac *activeConn) Do(command string, args ...any) (reply any, err error) {
+func (ac *activeConn) Do(command string, args ...any) (reply Value, err error) {
 	pc := ac.pc
 	if pc == nil {
-		return nil, errConnClosed
+		return Value{}, errConnClosed
 	}
 	ci := lookupCommandInfo(command)
 	ac.state = (ac.state | ci.Set) &^ ci.Clear
@@ -552,34 +556,34 @@ func (ac *activeConn) Flush() error {
 	return pc.c.Flush()
 }
 
-func (ac *activeConn) Receive() (reply any, err error) {
+func (ac *activeConn) Receive() (reply Value, err error) {
 	pc := ac.pc
 	if pc == nil {
-		return nil, errConnClosed
+		return Value{}, errConnClosed
 	}
 	return pc.c.Receive()
 }
 
-func (ac *activeConn) ReceiveContext(ctx context.Context) (reply any, err error) {
+func (ac *activeConn) ReceiveContext(ctx context.Context) (reply Value, err error) {
 	pc := ac.pc
 	if pc == nil {
-		return nil, errConnClosed
+		return Value{}, errConnClosed
 	}
 	return pc.c.ReceiveContext(ctx)
 }
 
 type errorConn struct{ err error }
 
-func (ec errorConn) Do(string, ...any) (any, error) { return nil, ec.err }
-func (ec errorConn) DoContext(context.Context, string, ...any) (any, error) {
-	return nil, ec.err
+func (ec errorConn) Do(string, ...any) (Value, error) { return Value{}, ec.err }
+func (ec errorConn) DoContext(context.Context, string, ...any) (Value, error) {
+	return Value{}, ec.err
 }
-func (ec errorConn) Send(string, ...any) error                   { return ec.err }
-func (ec errorConn) Err() error                                  { return ec.err }
-func (ec errorConn) Close() error                                { return nil }
-func (ec errorConn) Flush() error                                { return ec.err }
-func (ec errorConn) Receive() (any, error)                       { return nil, ec.err }
-func (ec errorConn) ReceiveContext(context.Context) (any, error) { return nil, ec.err }
+func (ec errorConn) Send(string, ...any) error                     { return ec.err }
+func (ec errorConn) Err() error                                    { return ec.err }
+func (ec errorConn) Close() error                                  { return nil }
+func (ec errorConn) Flush() error                                  { return ec.err }
+func (ec errorConn) Receive() (Value, error)                       { return Value{}, ec.err }
+func (ec errorConn) ReceiveContext(context.Context) (Value, error) { return Value{}, ec.err }
 
 type idleList struct {
 	count       int

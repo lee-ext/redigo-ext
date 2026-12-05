@@ -13,9 +13,12 @@ type cleanupTestConn struct {
 	closeErr error
 }
 
-func (c cleanupTestConn) Do(command string, _ ...any) (any, error) { return c.do(command) }
-func (c cleanupTestConn) Close() error                             { return c.closeErr }
-func (cleanupTestConn) Err() error                                 { return nil }
+func (c cleanupTestConn) Do(command string, _ ...any) (Value, error) {
+	reply, err := c.do(command)
+	return testData(reply), err
+}
+func (c cleanupTestConn) Close() error { return c.closeErr }
+func (cleanupTestConn) Err() error     { return nil }
 
 func TestQueryConnReportsCloseErrors(t *testing.T) {
 	previous := errorHandler.Load()

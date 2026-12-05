@@ -20,8 +20,8 @@
 // # Commands and pipelines
 //
 // QueryConn.Cmd executes a command and returns a Result. Convert its reply with
-// Get, GetSlice, GetMap, or a tuple method, or use Result.Err for write commands
-// whose reply is not needed.
+// Get, MGet, GetMap, GetMapFlat, or a tuple method. Use Result.Err to check a
+// write command's error.
 //
 //	value, present, err := conn.Cmd("GET", "user:42:name").Get[string]()
 //

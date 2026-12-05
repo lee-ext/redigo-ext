@@ -20,6 +20,14 @@ func TestScriptCommandSlot(t *testing.T) {
 	require.Equal(t, -1, cmdSlot("EVALSHA", []any{"digest", int64(1)}))
 }
 
+func TestStreamInfoCommandSlot(t *testing.T) {
+	const key = "stream:{orders}"
+	require.Equal(t, Slot(key), cmdSlot("XINFO", []any{"STREAM", key}))
+	require.Equal(t, Slot(key), cmdSlot("xinfo", []any{"groups", key}))
+	require.Equal(t, Slot(key), cmdSlot("XINFO", []any{"CONSUMERS", key, "workers"}))
+	require.Equal(t, -1, cmdSlot("XINFO", []any{"HELP"}))
+}
+
 // Test the conn.ReadOnly behaviour in a cluster setup with 1 replica per
 // node.
 func testConnReadOnlyWithReplicas(t *testing.T, ports []string) {
@@ -308,7 +316,7 @@ func testClusterReadTimeout(t *testing.T, ports []string) {
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 		defer cancel()
 		var timeout net.Error
-		require.ErrorAs(t, conn.ReceiveWithContext(ctx).Err(), &timeout)
+		require.ErrorAs(t, conn.ReceiveWithCtx(ctx).Err(), &timeout)
 		require.True(t, timeout.Timeout())
 	})
 }

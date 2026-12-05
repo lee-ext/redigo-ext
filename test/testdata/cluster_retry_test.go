@@ -125,7 +125,7 @@ func TestRetryConnAskDistinctServers(t *testing.T) {
 	require.NoError(t, err, "newRetryConn")
 	v, err := rc.Do("GET", "x")
 	if assert.NoError(t, err, "GET with retry") {
-		assert.Equal(t, []byte("ok"), v, "expected result")
+		assert.Equal(t, []byte("ok"), testReplyValue(v), "expected result")
 		assert.Equal(t, int32(1), atomic.LoadInt32(&asking))
 	}
 }
@@ -171,7 +171,7 @@ func TestRetryConnTryAgain(t *testing.T) {
 	require.NoError(t, err, "newRetryConn")
 	v, err := rc.Do("GET", "x")
 	if assert.NoError(t, err, "GET with retry") {
-		assert.Equal(t, []byte("ok"), v, "expected result")
+		assert.Equal(t, []byte("ok"), testReplyValue(v), "expected result")
 	}
 }
 

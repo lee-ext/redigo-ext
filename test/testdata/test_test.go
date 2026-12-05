@@ -273,7 +273,8 @@ func newPool(dial func() (connWithContext, error), maxIdle int) *Pool {
 func commandOnBorrowed(client interface{ GetQuery() QueryConn }, command string, args ...any) (any, error) {
 	q := client.GetQuery()
 	defer q.Close()
-	return q.Cmd(command, args...).reply()
+	result := q.Cmd(command, args...)
+	return decodedTestReply(result.data, result.Err())
 }
 
 // retryTestConn lets older low-level tests select a custom retry budget.
@@ -282,7 +283,7 @@ type retryTestConn struct {
 	retry retryConn
 }
 
-func (c retryTestConn) Do(command string, args ...any) (any, error) {
+func (c retryTestConn) Do(command string, args ...any) (Value, error) {
 	return c.retry.do(command, args...)
 }
 

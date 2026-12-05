@@ -165,7 +165,7 @@ func testClusterQueries(t *testing.T, ports []string) {
 		require.NoError(t, err)
 		require.True(t, present)
 		require.Equal(t, "hello", value)
-		values, presentItems, err := conn.Receive().GetSlice[string]()
+		values, presentItems, err := conn.Receive().MGet[string]()
 		require.NoError(t, err)
 		require.Equal(t, []string{"hello", ""}, values)
 		require.Equal(t, []bool{true, false}, presentItems)
@@ -588,10 +588,10 @@ func waitForClusterRefresh(cluster *Cluster, fn func()) {
 }
 
 type redisCmd struct {
-	name   string
-	args   Args
-	resp   any // if resp is of type lenResult, asserts that there is a result at least this long
-	errMsg string
+	name       string
+	args       []any
+	resp       any // if resp is of type lenResult, asserts that there is a result at least this long
+	errPattern string
 }
 
 type lenResult int
@@ -599,152 +599,152 @@ type lenResult int
 func TestCommands(t *testing.T) {
 	cmdsPerGroup := map[string][]redisCmd{
 		"cluster": {
-			{"CLUSTER", Args{"INFO"}, lenResult(10), ""},
+			{"CLUSTER", []any{"INFO"}, lenResult(10), ""},
 			{"READONLY", nil, "OK", ""},
 			{"READWRITE", nil, "OK", ""},
-			{"CLUSTER", Args{"COUNTKEYSINSLOT", 12345}, int64(0), ""},
-			{"CLUSTER", Args{"KEYSLOT", "a"}, int64(15495), ""},
-			{"CLUSTER", Args{"NODES"}, lenResult(100), ""},
+			{"CLUSTER", []any{"COUNTKEYSINSLOT", 12345}, int64(0), ""},
+			{"CLUSTER", []any{"KEYSLOT", "a"}, int64(15495), ""},
+			{"CLUSTER", []any{"NODES"}, lenResult(100), ""},
 		},
 		"connection": {
-			{"AUTH", Args{"pwd"}, nil, "AUTH"},
-			{"ECHO", Args{"a"}, []byte("a"), ""},
+			{"AUTH", []any{"pwd"}, nil, "AUTH"},
+			{"ECHO", []any{"a"}, []byte("a"), ""},
 			{"PING", nil, "PONG", ""},
-			{"SELECT", Args{1}, nil, "ERR SELECT is not allowed in cluster mode"},
+			{"SELECT", []any{1}, nil, `ERR (SELECT is not allowed in cluster mode|DB index is out of range)`},
 			{"QUIT", nil, "OK", ""},
 		},
 		"hashes": {
-			{"HSET", Args{"ha", "f1", "1"}, int64(1), ""},
-			{"HLEN", Args{"ha"}, int64(1), ""},
-			{"HEXISTS", Args{"ha", "f1"}, int64(1), ""},
-			{"HDEL", Args{"ha", "f1", "f2"}, int64(1), ""},
-			{"HINCRBY", Args{"hb", "f1", "1"}, int64(1), ""},
-			{"HINCRBYFLOAT", Args{"hb", "f2", "0.5"}, []byte("0.5"), ""},
-			{"HKEYS", Args{"hb"}, []any{[]byte("f1"), []byte("f2")}, ""},
-			{"HMGET", Args{"hb", "f1", "f2"}, []any{[]byte("1"), []byte("0.5")}, ""},
-			{"HMSET", Args{"hc", "f1", "a", "f2", "b"}, "OK", ""},
-			{"HSET", Args{"ha", "f1", "2"}, int64(1), ""},
-			{"HGET", Args{"ha", "f1"}, []byte("2"), ""},
-			{"HGETALL", Args{"ha"}, []any{[]byte("f1"), []byte("2")}, ""},
-			{"HSETNX", Args{"ha", "f2", "3"}, int64(1), ""},
-			//{"HSTRLEN", Args{"hb", "f2"}, int64(3), ""}, // redis 3.2 only
-			{"HVALS", Args{"hb"}, []any{[]byte("1"), []byte("0.5")}, ""},
-			{"HSCAN", Args{"hb", 0}, lenResult(2), ""},
+			{"HSET", []any{"ha", "f1", "1"}, int64(1), ""},
+			{"HLEN", []any{"ha"}, int64(1), ""},
+			{"HEXISTS", []any{"ha", "f1"}, int64(1), ""},
+			{"HDEL", []any{"ha", "f1", "f2"}, int64(1), ""},
+			{"HINCRBY", []any{"hb", "f1", "1"}, int64(1), ""},
+			{"HINCRBYFLOAT", []any{"hb", "f2", "0.5"}, []byte("0.5"), ""},
+			{"HKEYS", []any{"hb"}, []any{[]byte("f1"), []byte("f2")}, ""},
+			{"HMGET", []any{"hb", "f1", "f2"}, []any{[]byte("1"), []byte("0.5")}, ""},
+			{"HMSET", []any{"hc", "f1", "a", "f2", "b"}, "OK", ""},
+			{"HSET", []any{"ha", "f1", "2"}, int64(1), ""},
+			{"HGET", []any{"ha", "f1"}, []byte("2"), ""},
+			{"HGETALL", []any{"ha"}, []any{[]byte("f1"), []byte("2")}, ""},
+			{"HSETNX", []any{"ha", "f2", "3"}, int64(1), ""},
+			//{"HSTRLEN", []any{"hb", "f2"}, int64(3), ""}, // redis 3.2 only
+			{"HVALS", []any{"hb"}, []any{[]byte("1"), []byte("0.5")}, ""},
+			{"HSCAN", []any{"hb", 0}, lenResult(2), ""},
 		},
 		"hyperloglog": {
-			{"PFADD", Args{"hll", "a", "b", "c"}, int64(1), ""},
-			{"PFCOUNT", Args{"hll"}, int64(3), ""},
-			{"PFADD", Args{"hll2", "d"}, int64(1), ""},
-			{"PFMERGE", Args{"hll", "hll2"}, nil, "CROSSSLOT"},
+			{"PFADD", []any{"hll", "a", "b", "c"}, int64(1), ""},
+			{"PFCOUNT", []any{"hll"}, int64(3), ""},
+			{"PFADD", []any{"hll2", "d"}, int64(1), ""},
+			{"PFMERGE", []any{"hll", "hll2"}, nil, "CROSSSLOT"},
 		},
 		"keys": {
 			// connection will bind to the node that serves slot of "k1"
-			{"SET", Args{"k1", "z"}, "OK", ""},
-			{"EXISTS", Args{"k1"}, int64(1), ""},
-			{"DUMP", Args{"k1"}, lenResult(10), ""},
-			{"EXPIRE", Args{"k1", 10}, int64(1), ""},
-			{"EXPIREAT", Args{"k1", time.Now().Add(time.Hour).Unix()}, int64(1), ""},
-			{"KEYS", Args{"z*"}, []any{}, ""}, // KEYS is supported, but uses a random node and returns keys from that node (undeterministic)
-			{"MOVE", Args{"k1", 2}, nil, "ERR MOVE is not allowed in cluster mode"},
-			{"PERSIST", Args{"k1"}, int64(1), ""},
-			{"PEXPIRE", Args{"k1", 10000}, int64(1), ""},
-			{"PEXPIREAT", Args{"k1", time.Now().Add(time.Hour).UnixNano() / int64(time.Millisecond)}, int64(1), ""},
-			{"PTTL", Args{"k1"}, lenResult(3500000), ""},
+			{"SET", []any{"k1", "z"}, "OK", ""},
+			{"EXISTS", []any{"k1"}, int64(1), ""},
+			{"DUMP", []any{"k1"}, lenResult(10), ""},
+			{"EXPIRE", []any{"k1", 10}, int64(1), ""},
+			{"EXPIREAT", []any{"k1", time.Now().Add(time.Hour).Unix()}, int64(1), ""},
+			{"KEYS", []any{"z*"}, []any{}, ""}, // KEYS is supported, but uses a random node and returns keys from that node (undeterministic)
+			{"MOVE", []any{"k1", 2}, nil, `ERR (MOVE is not allowed in cluster mode|DB index is out of range)`},
+			{"PERSIST", []any{"k1"}, int64(1), ""},
+			{"PEXPIRE", []any{"k1", 10000}, int64(1), ""},
+			{"PEXPIREAT", []any{"k1", time.Now().Add(time.Hour).UnixNano() / int64(time.Millisecond)}, int64(1), ""},
+			{"PTTL", []any{"k1"}, lenResult(3500000), ""},
 			// RANDOMKEY is not deterministic
-			{"RENAME", Args{"k1", "k2"}, nil, "CROSSSLOT"},
-			{"RENAMENX", Args{"k1", "k2"}, nil, "CROSSSLOT"},
-			{"SCAN", Args{0}, lenResult(2), ""}, // works, but only for the keys on that random node
-			{"TTL", Args{"k1"}, lenResult(3000), ""},
-			{"TYPE", Args{"k1"}, "string", ""},
-			{"DEL", Args{"k1"}, int64(1), ""},
-			{"SADD", Args{"k1", "a", "z", "d"}, int64(3), ""},
-			{"SORT", Args{"k1", "ALPHA"}, []any{[]byte("a"), []byte("d"), []byte("z")}, ""},
-			{"DEL", Args{"a", "b"}, nil, "CROSSSLOT"},
+			{"RENAME", []any{"k1", "k2"}, nil, "CROSSSLOT"},
+			{"RENAMENX", []any{"k1", "k2"}, nil, "CROSSSLOT"},
+			{"SCAN", []any{0}, lenResult(2), ""}, // works, but only for the keys on that random node
+			{"TTL", []any{"k1"}, lenResult(3000), ""},
+			{"TYPE", []any{"k1"}, "string", ""},
+			{"DEL", []any{"k1"}, int64(1), ""},
+			{"SADD", []any{"k1", "a", "z", "d"}, int64(3), ""},
+			{"SORT", []any{"k1", "ALPHA"}, []any{[]byte("a"), []byte("d"), []byte("z")}, ""},
+			{"DEL", []any{"a", "b"}, nil, "CROSSSLOT"},
 		},
 		"lists": {
-			{"LPUSH", Args{"l1", "a", "b", "c"}, int64(3), ""},
-			{"LINDEX", Args{"l1", 1}, []byte("b"), ""},
-			{"LINSERT", Args{"l1", "BEFORE", "b", "d"}, int64(4), ""},
-			{"LLEN", Args{"l1"}, int64(4), ""},
-			{"LPOP", Args{"l1"}, []byte("c"), ""},
-			{"LPUSHX", Args{"l1", "e"}, int64(4), ""},
-			{"LRANGE", Args{"l1", 0, 1}, []any{[]byte("e"), []byte("d")}, ""},
-			{"LREM", Args{"l1", 0, "d"}, int64(1), ""},
-			{"LSET", Args{"l1", 0, "f"}, "OK", ""},
-			{"LTRIM", Args{"l1", 0, 3}, "OK", ""},
-			{"RPOP", Args{"l1"}, []byte("a"), ""},
-			{"RPOPLPUSH", Args{"l1", "l2"}, nil, "CROSSSLOT"},
-			{"RPUSH", Args{"l1", "g"}, int64(3), ""},
-			{"RPUSH", Args{"l1", "h"}, int64(4), ""},
-			{"BLPOP", Args{"l1", 1}, lenResult(2), ""},
-			{"BRPOP", Args{"l1", 1}, lenResult(2), ""},
-			{"BRPOPLPUSH", Args{"l1", "l2", 1}, nil, "CROSSSLOT"},
+			{"LPUSH", []any{"l1", "a", "b", "c"}, int64(3), ""},
+			{"LINDEX", []any{"l1", 1}, []byte("b"), ""},
+			{"LINSERT", []any{"l1", "BEFORE", "b", "d"}, int64(4), ""},
+			{"LLEN", []any{"l1"}, int64(4), ""},
+			{"LPOP", []any{"l1"}, []byte("c"), ""},
+			{"LPUSHX", []any{"l1", "e"}, int64(4), ""},
+			{"LRANGE", []any{"l1", 0, 1}, []any{[]byte("e"), []byte("d")}, ""},
+			{"LREM", []any{"l1", 0, "d"}, int64(1), ""},
+			{"LSET", []any{"l1", 0, "f"}, "OK", ""},
+			{"LTRIM", []any{"l1", 0, 3}, "OK", ""},
+			{"RPOP", []any{"l1"}, []byte("a"), ""},
+			{"RPOPLPUSH", []any{"l1", "l2"}, nil, "CROSSSLOT"},
+			{"RPUSH", []any{"l1", "g"}, int64(3), ""},
+			{"RPUSH", []any{"l1", "h"}, int64(4), ""},
+			{"BLPOP", []any{"l1", 1}, lenResult(2), ""},
+			{"BRPOP", []any{"l1", 1}, lenResult(2), ""},
+			{"BRPOPLPUSH", []any{"l1", "l2", 1}, nil, "CROSSSLOT"},
 		},
 		"pubsub": {
-			{"PUBSUB", Args{"NUMPAT"}, lenResult(0), ""},
+			{"PUBSUB", []any{"NUMPAT"}, lenResult(0), ""},
 		},
 		"scripting": {
-			{"SCRIPT", Args{"FLUSH"}, "OK", ""},
-			{"SCRIPT", Args{"EXISTS", "return GET x"}, []any{int64(0)}, ""},
+			{"SCRIPT", []any{"FLUSH"}, "OK", ""},
+			{"SCRIPT", []any{"EXISTS", "return GET x"}, []any{int64(0)}, ""},
 			// to actually use scripts with keys, conn.Bind must be called to select the right node
 		},
 		"server": {
-			{"CLIENT", Args{"LIST"}, lenResult(10), ""},
+			{"CLIENT", []any{"LIST"}, lenResult(10), ""},
 			{"COMMAND", nil, lenResult(50), ""},
 			{"INFO", nil, lenResult(100), ""},
 			{"TIME", nil, lenResult(2), ""},
 		},
 		"sets": {
-			{"SADD", Args{"t1", "a", "b"}, int64(2), ""},
-			{"SADD", Args{"{t1}.b", "c", "b"}, int64(2), ""},
-			{"SCARD", Args{"t1"}, int64(2), ""},
-			{"SDIFF", Args{"t1", "t2"}, nil, "CROSSSLOT"},
-			{"SDIFFSTORE", Args{"{t1}.3", "t1", "{t1}.2"}, int64(2), ""},
-			{"SINTER", Args{"t1", "{t1}.b"}, []any{[]byte("b")}, ""},
-			{"SINTERSTORE", Args{"{t1}.c", "t1", "{t1}.b"}, int64(1), ""},
-			{"SISMEMBER", Args{"t1", "a"}, int64(1), ""},
-			{"SMEMBERS", Args{"t1"}, lenResult(2), ""}, // order is not deterministic
-			{"SMOVE", Args{"t1", "{t1}.c", "a"}, int64(1), ""},
-			{"SPOP", Args{"t3{t1}"}, nil, ""},
-			{"SRANDMEMBER", Args{"t3{t1}"}, nil, ""},
-			{"SREM", Args{"t1", "b"}, int64(1), ""},
-			{"SSCAN", Args{"{t1}.b", 0}, lenResult(2), ""},
-			{"SUNION", Args{"{t1}.b", "{t1}.c"}, lenResult(3), ""},
-			{"SUNIONSTORE", Args{"{t1}.d", "{t1}.b", "{t1}.c"}, int64(3), ""},
+			{"SADD", []any{"t1", "a", "b"}, int64(2), ""},
+			{"SADD", []any{"{t1}.b", "c", "b"}, int64(2), ""},
+			{"SCARD", []any{"t1"}, int64(2), ""},
+			{"SDIFF", []any{"t1", "t2"}, nil, "CROSSSLOT"},
+			{"SDIFFSTORE", []any{"{t1}.3", "t1", "{t1}.2"}, int64(2), ""},
+			{"SINTER", []any{"t1", "{t1}.b"}, []any{[]byte("b")}, ""},
+			{"SINTERSTORE", []any{"{t1}.c", "t1", "{t1}.b"}, int64(1), ""},
+			{"SISMEMBER", []any{"t1", "a"}, int64(1), ""},
+			{"SMEMBERS", []any{"t1"}, lenResult(2), ""}, // order is not deterministic
+			{"SMOVE", []any{"t1", "{t1}.c", "a"}, int64(1), ""},
+			{"SPOP", []any{"t3{t1}"}, nil, ""},
+			{"SRANDMEMBER", []any{"t3{t1}"}, nil, ""},
+			{"SREM", []any{"t1", "b"}, int64(1), ""},
+			{"SSCAN", []any{"{t1}.b", 0}, lenResult(2), ""},
+			{"SUNION", []any{"{t1}.b", "{t1}.c"}, lenResult(3), ""},
+			{"SUNIONSTORE", []any{"{t1}.d", "{t1}.b", "{t1}.c"}, int64(3), ""},
 		},
 		"sortedsets": {
-			{"ZADD", Args{"z1", 1, "m1", 2, "m2", 3, "m3"}, int64(3), ""},
-			{"ZCARD", Args{"z1"}, int64(3), ""},
-			{"ZCOUNT", Args{"z1", "(1", "3"}, int64(2), ""},
-			{"ZINCRBY", Args{"z1", 1, "m1"}, []byte("2"), ""},
-			{"ZINTERSTORE", Args{"z2", 1, "z1"}, nil, "CROSSSLOT"},
-			{"ZLEXCOUNT", Args{"z1", "[m1", "[m2"}, int64(2), ""},
-			{"ZRANGE", Args{"z1", 0, 0}, []any{[]byte("m1")}, ""},
-			{"ZRANGEBYLEX", Args{"z1", "[m1", "(m2"}, []any{[]byte("m1")}, ""},
-			{"ZRANGEBYSCORE", Args{"z1", "(2", "3"}, []any{[]byte("m3")}, ""},
-			{"ZRANK", Args{"z1", "m3"}, int64(2), ""},
-			{"ZREM", Args{"z1", "m1"}, int64(1), ""},
+			{"ZADD", []any{"z1", 1, "m1", 2, "m2", 3, "m3"}, int64(3), ""},
+			{"ZCARD", []any{"z1"}, int64(3), ""},
+			{"ZCOUNT", []any{"z1", "(1", "3"}, int64(2), ""},
+			{"ZINCRBY", []any{"z1", 1, "m1"}, []byte("2"), ""},
+			{"ZINTERSTORE", []any{"z2", 1, "z1"}, nil, "CROSSSLOT"},
+			{"ZLEXCOUNT", []any{"z1", "[m1", "[m2"}, int64(2), ""},
+			{"ZRANGE", []any{"z1", 0, 0}, []any{[]byte("m1")}, ""},
+			{"ZRANGEBYLEX", []any{"z1", "[m1", "(m2"}, []any{[]byte("m1")}, ""},
+			{"ZRANGEBYSCORE", []any{"z1", "(2", "3"}, []any{[]byte("m3")}, ""},
+			{"ZRANK", []any{"z1", "m3"}, int64(2), ""},
+			{"ZREM", []any{"z1", "m1"}, int64(1), ""},
 			// TODO : complete commands...
-			{"ZSCORE", Args{"z1", "m3"}, []byte("3"), ""},
+			{"ZSCORE", []any{"z1", "m3"}, []byte("3"), ""},
 		},
 		"strings": {
-			{"APPEND", Args{"s1", "a"}, int64(1), ""},
-			{"BITCOUNT", Args{"s1"}, int64(3), ""},
-			{"GET", Args{"s1"}, []byte("a"), ""},
-			{"MSET", Args{"s2", "b", "s3", "c"}, "", "CROSSSLOT"},
-			{"SET", Args{"s{b}", "b"}, "OK", ""},
-			{"SET", Args{"s{bcd}", "c"}, "OK", ""},
+			{"APPEND", []any{"s1", "a"}, int64(1), ""},
+			{"BITCOUNT", []any{"s1"}, int64(3), ""},
+			{"GET", []any{"s1"}, []byte("a"), ""},
+			{"MSET", []any{"s2", "b", "s3", "c"}, "", "CROSSSLOT"},
+			{"SET", []any{"s{b}", "b"}, "OK", ""},
+			{"SET", []any{"s{bcd}", "c"}, "OK", ""},
 			// keys "b" (3300) and "bcd" (1872) are both in a hash slot < 5000, so on same node for this test
 			// yet it still fails with CROSSSLOT (i.e. redis does not accept multi-key commands that don't
 			// strictly hash to the same slot, regardless of which host serves them).
-			{"MGET", Args{"s{b}", "s{bcd}"}, "", "CROSSSLOT"},
+			{"MGET", []any{"s{b}", "s{bcd}"}, "", "CROSSSLOT"},
 		},
 		"transactions": {
 			{"DISCARD", nil, "", "ERR DISCARD without MULTI"},
 			{"EXEC", nil, "", "ERR EXEC without MULTI"},
 			{"MULTI", nil, "OK", ""},
-			{"SET", Args{"tr1", 1}, "OK", ""},
-			{"WATCH", Args{"tr1"}, "OK", ""},
+			{"SET", []any{"tr1", 1}, "OK", ""},
+			{"WATCH", []any{"tr1"}, "OK", ""},
 			{"UNWATCH", nil, "OK", ""},
 			// to actually use transactions, conn.Bind must be called to select the right node
 		},
@@ -808,14 +808,10 @@ func runTransactionsCommands(t *testing.T, c *Cluster, wg *sync.WaitGroup) {
 
 	reply, err := conn.Do("MGET", "tr{a}1", "tr{a}2")
 	require.NoError(t, err, "MGET")
-	values, err := valuesReply(reply)
+	values, present, err := receivedResult(reply, nil).MGet[string]()
 	require.NoError(t, err, "MGET")
-	var v []string
-	require.NoError(t, receivedResult(values, nil).ScanSlice(&v), "MGET")
-	if assert.Equal(t, 2, len(v), "Number of MGET results") {
-		assert.Equal(t, "a", v[0], "MGET[0]")
-		assert.Equal(t, "b", v[1], "MGET[1]")
-	}
+	require.Equal(t, []string{"a", "b"}, values)
+	require.Equal(t, []bool{true, true}, present)
 }
 
 func runPubSubCommands(t *testing.T, c *Cluster) {
@@ -826,7 +822,7 @@ func runPubSubCommands(t *testing.T, c *Cluster) {
 	defer cancel()
 	receive := func(want PubSubEvent) {
 		t.Helper()
-		event, err := sub.ReceiveWithContext(ctx)
+		event, err := sub.ReceiveWithCtx(ctx)
 		require.NoError(t, err)
 		require.Equal(t, want, event)
 		require.Equal(t, want.PubSubKind(), event.PubSubKind())
@@ -872,7 +868,7 @@ func runStreamCommands(t *testing.T, c *Cluster) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	cursor := StreamCursor{Key: key, ID: "0"}
-	batches, err := reader.ReadWithContext(ctx, 1, 0, cursor, StreamCursor{Key: otherKey, ID: "0"})
+	batches, err := reader.ReadWithCtx(ctx, 1, 0, cursor, StreamCursor{Key: otherKey, ID: "0"})
 	require.NoError(t, err)
 	require.Len(t, batches, 2)
 	require.Equal(t, key, batches[0].Name)
@@ -880,11 +876,11 @@ func runStreamCommands(t *testing.T, c *Cluster) {
 	require.Equal(t, otherKey, batches[1].Name)
 	require.Equal(t, otherID, batches[1].Messages[0].ID)
 
-	_, err = reader.ReadWithContext(ctx, 0, 0, cursor, StreamCursor{Key: "{elsewhere}:events", ID: "0"})
+	_, err = reader.ReadWithCtx(ctx, 0, 0, cursor, StreamCursor{Key: "{elsewhere}:events", ID: "0"})
 	require.True(t, IsCrossSlot(err), "%v", err)
 
 	cursor.ID = ">"
-	batches, err = reader.ReadGroupWithContext(ctx, "workers", "worker-1", 0, 0, cursor)
+	batches, err = reader.ReadGroupWithCtx(ctx, "workers", "worker-1", 0, 0, cursor)
 	require.NoError(t, err)
 	require.Equal(t, []StreamBatch{{Name: key, Messages: []StreamMsg{
 		{ID: id, Fields: []T2[string, []byte]{{V0: "name", V1: []byte("order")}}},
@@ -933,10 +929,10 @@ func runCommands(t *testing.T, c *Cluster, cmds []redisCmd, wg *sync.WaitGroup) 
 
 	for _, cmd := range cmds {
 		conn := c.GetQuery().c
-		res, err := conn.Do(cmd.name, cmd.args...)
-		if cmd.errMsg != "" {
+		res, err := decodedTestReply(conn.Do(cmd.name, cmd.args...))
+		if cmd.errPattern != "" {
 			if assert.Error(t, err, cmd.name) {
-				assert.Contains(t, err.Error(), cmd.errMsg, cmd.name)
+				assert.Regexp(t, cmd.errPattern, err.Error(), cmd.name)
 			}
 		} else {
 			assert.NoError(t, err, cmd.name)

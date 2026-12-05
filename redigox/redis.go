@@ -35,7 +35,7 @@ type connWithContext interface {
 
 	// Do sends a command to the server and returns the received reply.
 	// This function will use the timeout which was set when the connection is created
-	Do(command string, args ...any) (reply any, err error)
+	Do(command string, args ...any) (reply Value, err error)
 
 	// Send writes the command to the client's output buffer.
 	Send(command string, args ...any) error
@@ -44,13 +44,13 @@ type connWithContext interface {
 	Flush() error
 
 	// Receive receives a single reply from the Redis server
-	Receive() (reply any, err error)
+	Receive() (reply Value, err error)
 
 	// DoContext executes a command with cancellation.
-	DoContext(ctx context.Context, command string, args ...any) (reply any, err error)
+	DoContext(ctx context.Context, command string, args ...any) (reply Value, err error)
 
 	// ReceiveContext reads a reply with cancellation.
-	ReceiveContext(ctx context.Context) (reply any, err error)
+	ReceiveContext(ctx context.Context) (reply Value, err error)
 }
 
 var errNoConn = errors.New("redigox: no connection")
@@ -68,17 +68,6 @@ type Argument interface {
 	// conversions listed in the section 'Executing Commands'.
 	// Implementations should typically return a []byte or string.
 	RedisArg() any
-}
-
-// Scanner is implemented by an object which wants to control its value is
-// interpreted when read from Redis.
-type Scanner interface {
-	// RedisScan assigns a value from a Redis value. The argument src is one of
-	// the reply types listed in the section `Executing Commands`.
-	//
-	// An error should be returned if the value cannot be stored without
-	// loss of information.
-	RedisScan(src any) error
 }
 
 // SlowLog represents a redis SlowLog

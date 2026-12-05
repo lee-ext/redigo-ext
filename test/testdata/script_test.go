@@ -53,7 +53,7 @@ func TestScript(t *testing.T) {
 	args := []any{"key1", "key2", "arg1", "arg2"}
 	want := []string{"key1", "key2", "arg1", "arg2"}
 
-	values, present, err := conn.Eval(script, args...).GetSlice[string]()
+	values, present, err := conn.Eval(script, args...).MGet[string]()
 	require.NoError(t, err)
 	require.Equal(t, want, values)
 	require.Equal(t, []bool{true, true, true, true}, present)
@@ -63,7 +63,7 @@ func TestScript(t *testing.T) {
 	require.NoError(t, script.Send(conn, args...))
 	require.NoError(t, conn.Flush())
 	for range 2 {
-		values, present, err = conn.Receive().GetSlice[string]()
+		values, present, err = conn.Receive().MGet[string]()
 		require.NoError(t, err)
 		require.Equal(t, want, values)
 		require.Equal(t, []bool{true, true, true, true}, present)
@@ -78,17 +78,17 @@ func TestEval(t *testing.T) {
 
 	script := NewScript(-1, "--"+rand.Text()+"\nreturn {KEYS[1], tonumber(ARGV[1])}")
 	key := "lua:test"
-	hasScript, present, err := conn.Cmd("SCRIPT", "EXISTS", script.Hash()).GetSlice[bool]()
+	hasScript, present, err := conn.Cmd("SCRIPT", "EXISTS", script.Hash()).MGet[bool]()
 	require.NoError(t, err)
 	require.Equal(t, []bool{false}, hasScript)
 	require.Equal(t, []bool{true}, present)
 
-	tuple, fields, err := conn.EvalWithContext(t.Context(), script, 1, key, "42").GetT2[string, int64]()
+	tuple, fields, err := conn.EvalWithCtx(t.Context(), script, 1, key, "42").GetT2[string, int64]()
 	require.NoError(t, err)
 	require.Equal(t, [2]bool{true, true}, fields)
 	require.Equal(t, T2[string, int64]{V0: key, V1: 42}, tuple)
 
-	hasScript, _, err = conn.Cmd("SCRIPT", "EXISTS", script.Hash()).GetSlice[bool]()
+	hasScript, _, err = conn.Cmd("SCRIPT", "EXISTS", script.Hash()).MGet[bool]()
 	require.NoError(t, err)
 	require.Equal(t, []bool{true}, hasScript)
 
@@ -99,7 +99,7 @@ func TestEval(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, _, err = conn.EvalWithContext(ctx, script, 1, key, "44").GetT2[string, int64]()
+	_, _, err = conn.EvalWithCtx(ctx, script, 1, key, "44").GetT2[string, int64]()
 	require.ErrorIs(t, err, context.Canceled)
 	require.NoError(t, conn.Err())
 }

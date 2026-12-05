@@ -24,10 +24,10 @@ func TestPubSubReceiveEvents(t *testing.T) {
 
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err = sub.ReceiveWithContext(canceled)
+	_, err = sub.ReceiveWithCtx(canceled)
 	require.ErrorIs(t, err, context.Canceled)
 
-	event, err = sub.ReceiveWithContext(t.Context())
+	event, err = sub.ReceiveWithCtx(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, PubSubPong{Data: "ready"}, event)
 	require.Equal(t, "pong", event.PubSubKind())
@@ -37,7 +37,7 @@ func TestPubSubReceiveEvents(t *testing.T) {
 	require.Equal(t, PubSubMsg{Channel: "orders", Data: []byte("42")}, event)
 	require.Equal(t, "message", event.PubSubKind())
 
-	event, err = sub.ReceiveWithContext(t.Context())
+	event, err = sub.ReceiveWithCtx(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, PubSubMsg{Data: []byte("43")}, event)
 	require.Equal(t, "message", event.PubSubKind())

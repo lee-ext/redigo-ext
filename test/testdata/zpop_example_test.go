@@ -34,7 +34,7 @@ func zpop(c connWithContext, key string) (result string, err error) {
 			return "", err
 		}
 
-		members, _, err := wrapQueryConn(c).Cmd("ZRANGE", key, 0, 0).GetSlice[string]()
+		members, _, err := wrapQueryConn(c).Cmd("ZRANGE", key, 0, 0).MGet[string]()
 		if err != nil {
 			return "", err
 		}
@@ -53,7 +53,7 @@ func zpop(c connWithContext, key string) (result string, err error) {
 			return "", err
 		}
 
-		if queued != nil {
+		if queued.Kind() != KindNull {
 			result = members[0]
 			break
 		}

@@ -254,41 +254,50 @@ func (c *Cluster) getClusterSlots(addr string) ([]slotMapping, error) {
 	if err != nil {
 		return nil, err
 	}
-	vals, err := valuesReply(reply)
+	vals, err := reply.AsArray()
 	if err != nil {
 		return nil, err
 	}
-
-	if len(vals) == 0 {
+	if vals.Len() == 0 {
 		return nil, errors.New("redigox: cluster returned no slots")
 	}
 	host, _, hostErr := net.SplitHostPort(addr)
-	m := make([]slotMapping, 0, len(vals))
-	for _, rawRange := range vals {
-		slotRange, err := valuesReply(rawRange)
+	m := make([]slotMapping, 0, vals.Len())
+	for i := range vals.Len() {
+		slotRange, err := vals.at(i).AsArray()
 		if err != nil {
 			return nil, err
 		}
-
-		var start, end int
-		slotRange, err = scanReply(slotRange, &start, &end)
+		if slotRange.Len() < 3 {
+			return nil, errors.New("redigox: incomplete cluster slot range")
+		}
+		start, err := slotRange.at(0).ToInt64()
 		if err != nil {
 			return nil, err
 		}
-		if start < 0 || end < start || end >= HashSlots || len(slotRange) == 0 {
+		end, err := slotRange.at(1).ToInt64()
+		if err != nil {
+			return nil, err
+		}
+		if start < 0 || end < start || end >= HashSlots {
 			return nil, fmt.Errorf("redigox: cluster invalid slot range %d-%d", start, end)
 		}
 
-		sm := slotMapping{start: start, end: end}
-		for _, rawNode := range slotRange {
-			node, err := valuesReply(rawNode)
+		sm := slotMapping{start: int(start), end: int(end)}
+		for j := 2; j < slotRange.Len(); j++ {
+			node, err := slotRange.at(j).AsArray()
 			if err != nil {
 				return nil, err
 			}
-
-			var nodeHost string
-			var port int
-			if _, err = scanReply(node, &nodeHost, &port); err != nil {
+			if node.Len() < 2 {
+				return nil, errors.New("redigox: incomplete cluster node")
+			}
+			nodeHost, err := node.at(0).ToString()
+			if err != nil && !errors.Is(err, ErrNil) {
+				return nil, err
+			}
+			port, err := node.at(1).ToInt64()
+			if err != nil {
 				return nil, err
 			}
 			if port < 1 || port > 65535 {
@@ -300,9 +309,8 @@ func (c *Cluster) getClusterSlots(addr string) ([]slotMapping, error) {
 				}
 				nodeHost = host
 			}
-			sm.nodes = append(sm.nodes, net.JoinHostPort(nodeHost, strconv.Itoa(port)))
+			sm.nodes = append(sm.nodes, net.JoinHostPort(nodeHost, strconv.Itoa(int(port))))
 		}
-
 		m = append(m, sm)
 	}
 

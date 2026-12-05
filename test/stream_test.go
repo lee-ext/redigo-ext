@@ -42,11 +42,11 @@ func TestStream(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	batches, err := stream.ReadWithContext(ctx, 1, 0, redigox.StreamCursor{Key: key, ID: "0"})
+	batches, err := stream.ReadWithCtx(ctx, 1, 0, redigox.StreamCursor{Key: key, ID: "0"})
 	require.NoError(t, err)
 	require.Equal(t, []redigox.StreamBatch{{Name: key, Messages: messages}}, batches)
 
-	batches, err = stream.ReadGroupWithContext(ctx, group, "worker-1", 1, 0,
+	batches, err = stream.ReadGroupWithCtx(ctx, group, "worker-1", 1, 0,
 		redigox.StreamCursor{Key: key, ID: ">"})
 	require.NoError(t, err)
 	require.Equal(t, []redigox.StreamBatch{{Name: key, Messages: messages}}, batches)

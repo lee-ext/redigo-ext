@@ -24,6 +24,7 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -211,6 +212,50 @@ func TestPoolGetQueryConn(t *testing.T) {
 	require.Equal(t, "PONG", pong)
 	next.Close()
 	d.check("after returning both query connections", pool, 1, 1, 0)
+}
+
+func TestPoolRejectsUnusableDial(t *testing.T) {
+	wantErr := errors.New("connection unusable")
+	pool := &Pool{
+		MaxActive: 1,
+		Wait:      true,
+		dialFn:    func() (connWithContext, error) { return errorConn{wantErr}, nil },
+	}
+	t.Cleanup(func() { require.NoError(t, pool.Close()) })
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+
+	query, err := pool.GetQueryWithCtx(ctx)
+	require.ErrorIs(t, err, wantErr)
+	require.ErrorIs(t, query.Err(), wantErr)
+	require.Zero(t, pool.ActiveCount())
+
+	pool.dialFn = func() (connWithContext, error) { return newConn(&testConn{}, 0, 0), nil }
+	query, err = pool.GetQueryWithCtx(ctx)
+	require.NoError(t, err)
+	query.Close()
+}
+
+func TestPoolCloseUnblocksBorrow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pool := &Pool{
+			MaxActive: 1,
+			Wait:      true,
+			dialFn:    func() (connWithContext, error) { return newConn(&testConn{}, 0, 0), nil },
+		}
+		query := pool.GetQuery()
+		defer query.Close()
+		require.NoError(t, query.Err())
+
+		result := make(chan error, 1)
+		go func() {
+			_, err := pool.GetQueryWithCtx(t.Context())
+			result <- err
+		}()
+		synctest.Wait()
+		require.NoError(t, pool.Close())
+		require.ErrorIs(t, <-result, errPoolClosed)
+	})
 }
 
 func (d *poolDialer) check(message string, p *Pool, dialed, open, inuse int) {

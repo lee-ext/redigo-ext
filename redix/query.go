@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"time"
 )
 
 // QueryConn adds typed queries and pipelines to a single connection.
@@ -48,9 +47,8 @@ func (q QueryConn) Cmd(command string, args ...any) Result {
 	if err := q.checkCommand(command); err != nil {
 		return Result{err: err}
 	}
-	if c, ok := q.c.(*clusterConn); ok && c.unbound() {
-		retry := retryConn{c: c, maxAttempts: 4, tryAgainDelay: 25 * time.Millisecond}
-		return receivedResult(retry.do(command, args...))
+	if c, ok := q.c.(*clusterConn); ok {
+		return receivedResult(c.doQuery(command, args...))
 	}
 	return receivedResult(q.c.Do(command, args...))
 }

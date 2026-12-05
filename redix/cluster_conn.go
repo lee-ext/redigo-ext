@@ -315,15 +315,3 @@ func (c *clusterConn) closeLocked() error {
 	}
 	return c.rc.Close()
 }
-
-func discardConn(conn connWithContext) error {
-	if active, ok := conn.(*activeConn); ok {
-		pc := active.pc
-		if pc == nil {
-			return nil
-		}
-		active.pc = nil
-		return active.p.put(pc, true)
-	}
-	return conn.Close()
-}

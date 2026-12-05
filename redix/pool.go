@@ -36,6 +36,7 @@ var ErrPoolExhausted = errors.New("redix: connection pool exhausted")
 
 var (
 	errConnClosed = errors.New("redix: connection closed")
+	errPoolClosed = errors.New("redix: get on closed pool")
 )
 
 // Pool maintains a pool of connections. Borrow a connection with GetQuery,
@@ -104,7 +105,7 @@ type Pool struct {
 // The pool keeps up to two idle connections and expires them after one minute.
 func DialPool(network, address string, options ...DialOption) (*Pool, error) {
 	pool := newDialPool(network, address, options...)
-	conn, err := pool.getContext(context.Background())
+	conn, err := pool.acquire(context.Background())
 	if err != nil {
 		reportErr(pool.Close())
 		return nil, err
@@ -145,7 +146,7 @@ func (p *Pool) GetStream() StreamConn {
 }
 
 func (p *Pool) borrowConn() connWithContext {
-	conn, err := p.getContext(context.Background())
+	conn, err := p.acquire(context.Background())
 	if err != nil {
 		return errorConn{err}
 	}
@@ -161,14 +162,14 @@ func (p *Pool) borrowConn() connWithContext {
 // If the function completes without error, then the application must close the
 // returned connection.
 func (p *Pool) GetQueryWithCtx(ctx context.Context) (QueryConn, error) {
-	conn, err := p.getContext(ctx)
+	conn, err := p.acquire(ctx)
 	if err != nil {
 		return QueryConn{c: errorConn{err}}, err
 	}
 	return QueryConn{c: conn}, nil
 }
 
-func (p *Pool) getContext(ctx context.Context) (connWithContext, error) {
+func (p *Pool) acquire(ctx context.Context) (connWithContext, error) {
 	// Wait until there is a vacant connection in the pool.
 	waited, err := p.waitVacantConn(ctx)
 	if err != nil {
@@ -200,9 +201,10 @@ func (p *Pool) getContext(ctx context.Context) (connWithContext, error) {
 		pc := p.idle.front
 		p.idle.popFront()
 		p.mu.Unlock()
-		if (p.TestOnBorrow == nil || p.TestOnBorrow(QueryConn{c: pc.c}, pc.t) == nil) &&
-			(p.TestOnBorrowContext == nil || p.TestOnBorrowContext(ctx, QueryConn{c: pc.c}, pc.t) == nil) &&
-			(p.MaxConnLifetime == 0 || nowFunc().Sub(pc.created) < p.MaxConnLifetime) {
+		query := QueryConn{c: pc.c}
+		if (p.TestOnBorrow == nil || p.TestOnBorrow(query, pc.t) == nil) &&
+			(p.TestOnBorrowContext == nil || p.TestOnBorrowContext(ctx, query, pc.t) == nil) &&
+			(p.MaxConnLifetime == 0 || nowFunc().Sub(pc.created) < p.MaxConnLifetime) && pc.c.Err() == nil {
 			return &activeConn{p: p, pc: pc}, nil
 		}
 		reportErr(pc.c.Close())
@@ -213,7 +215,7 @@ func (p *Pool) getContext(ctx context.Context) (connWithContext, error) {
 	// Check for pool closed before dialing a new connection.
 	if p.closed {
 		p.mu.Unlock()
-		return nil, errors.New("redix: get on closed pool")
+		return nil, errPoolClosed
 	}
 
 	// Handle limit for p.Wait == false.
@@ -234,7 +236,12 @@ func (p *Pool) getContext(ctx context.Context) (connWithContext, error) {
 		p.mu.Unlock()
 		return nil, err
 	}
-	return &activeConn{p: p, pc: &poolConn{c: c, created: nowFunc()}}, nil
+	pc := &poolConn{c: c, created: nowFunc()}
+	if err := c.Err(); err != nil {
+		reportErr(p.put(pc, true))
+		return nil, err
+	}
+	return &activeConn{p: p, pc: pc}, nil
 }
 
 // PoolStats contains pool statistics.
@@ -310,6 +317,8 @@ func (p *Pool) Close() error {
 
 func (p *Pool) lazyInit() {
 	p.initOnce.Do(func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
 		p.ch = make(chan struct{}, p.MaxActive)
 		if p.closed {
 			close(p.ch)
@@ -344,14 +353,19 @@ func (p *Pool) waitVacantConn(ctx context.Context) (waited time.Duration, err er
 	}
 
 	select {
-	case <-p.ch:
+	case _, ok := <-p.ch:
+		if !ok {
+			return 0, errPoolClosed
+		}
 		// Additionally check that context hasn't expired while we were waiting,
 		// because `select` picks a random `case` if several of them are "ready".
-		select {
-		case <-ctx.Done():
-			p.ch <- struct{}{}
-			return 0, ctx.Err()
-		default:
+		if err := ctx.Err(); err != nil {
+			p.mu.Lock()
+			if !p.closed {
+				p.ch <- struct{}{}
+			}
+			p.mu.Unlock()
+			return 0, err
 		}
 	case <-ctx.Done():
 		return 0, ctx.Err()
@@ -405,6 +419,19 @@ type activeConn struct {
 	p     *Pool
 	pc    *poolConn
 	state int
+}
+
+// discardConn closes a connection without returning it to the idle pool.
+func discardConn(conn connWithContext) error {
+	if active, ok := conn.(*activeConn); ok {
+		pc := active.pc
+		if pc == nil {
+			return nil
+		}
+		active.pc = nil
+		return active.p.put(pc, true)
+	}
+	return conn.Close()
 }
 
 var (

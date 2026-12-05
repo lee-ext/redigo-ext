@@ -2,7 +2,7 @@
 
 ## 优先处理
 
-- [ ] **统一集群命令的路由与重定向。** 当前只有尚未绑定的 `Cmd` 会自动跟随重定向，`CmdWithCtx` 和已绑定的 `Cmd` 走其他路径。明确普通查询与显式 `Bind` 的行为，为 `FCALL`、`FCALL_RO` 补充键位置规则。验证 `MOVED`、`ASK`、取消等待以及流水线和事务的节点绑定。[查询入口](redix/query.go) · [命令路由](redix/cluster_conn.go) · [重定向](redix/cluster_retry.go)
+- [ ] **统一集群命令的路由与重定向。** 当前只有尚未绑定的 `Cmd` 会自动跟随重定向，`CmdWithCtx` 和已绑定的 `Cmd` 走其他路径。明确普通查询与显式 `Bind` 的行为，为 `FCALL`、`FCALL_RO` 补充键位置规则。验证 `MOVED`、`ASK`、取消等待以及流水线和事务的节点绑定。[命令路由](redix/cluster_conn.go) · [重定向](redix/cluster_retry.go) · [拓扑刷新](redix/cluster_topology.go)
 - [ ] **完善 RESP3 push 的交付与订阅恢复。** `QueryConn` 已在写入前拒绝订阅和退订命令，订阅确认由 `PubSubConn` 接收。后续可按需支持通用异步 push、断线重订阅，以及同一条 RESP3 连接上的查询与事件分发。[查询入口](redix/query.go) · [RESP3](redix/resp3.go) · [Pub/Sub](redix/pubsub.go)
 
 ## 随使用场景补齐

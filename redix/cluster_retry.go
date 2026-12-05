@@ -6,6 +6,15 @@ import (
 	"time"
 )
 
+// doQuery follows redirects while selecting the initial node for a query.
+func (c *clusterConn) doQuery(command string, args ...any) (Value, error) {
+	if !c.unbound() {
+		return c.Do(command, args...)
+	}
+	retry := retryConn{c: c, maxAttempts: 4, tryAgainDelay: 25 * time.Millisecond}
+	return retry.do(command, args...)
+}
+
 type retryConn struct {
 	c *clusterConn
 
